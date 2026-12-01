@@ -57,7 +57,7 @@ function actions(state, seat) {
     state.towers.forEach((tw, t) => {
         for (let k = 1; k <= tw.length; k++) {
             for (let u = 0; u < SPOTS; u++) if (u !== t) out.push({ act: "move", t, k, from: "top", to: u, end: "top" });
-            if (k >= 2) out.push({ act: "flip", t, k, from: "top" });
+            if (k >= 2) for (let u = 0; u < SPOTS; u++) out.push(u === t ? { act: "flip", t, k, from: "top" } : { act: "flip", t, k, from: "top", to: u });
         }
     });
     return out;
@@ -81,9 +81,12 @@ function apply(towers, hand, a) {
         put(a.to, take());
         return null;
     }
+    // a flip can land back on the same tower or on top of another one; either way it's one action
     if (a.act === "flip") {
         if (a.k < 2) return "Flip at least 2 blocks.";
-        tw.unshift(...take().reverse());
+        const dest = a.to === undefined || a.to === null ? a.t : a.to;
+        if (!towers[dest]) return "Pick a tower.";
+        put(dest, take().reverse());
         return null;
     }
     return "Bad move.";
@@ -114,8 +117,8 @@ function note(state, s, text, extra) {
 function act(state, s, a, ctx) {
     const err = apply(state.towers, state.hands[s], a);
     if (err) return err;
-    const what = a.act === "play" ? "played " + label(state.towers[a.t][0]) + " on tower " + (a.t + 1) : a.act === "move" ? "moved " + a.k + " block" + (a.k > 1 ? "s" : "") + " from tower " + (a.t + 1) + " to tower " + (a.to + 1) : "flipped " + a.k + " blocks on tower " + (a.t + 1);
-    note(state, s, what, { t: a.act === "move" ? a.to : a.t });
+    const what = a.act === "play" ? "played " + label(state.towers[a.t][0]) + " on tower " + (a.t + 1) : a.act === "move" ? "moved " + a.k + " block" + (a.k > 1 ? "s" : "") + " from tower " + (a.t + 1) + " to tower " + (a.to + 1) : a.to !== undefined && a.to !== null && a.to !== a.t ? "flipped " + a.k + " blocks from tower " + (a.t + 1) + " onto tower " + (a.to + 1) : "flipped " + a.k + " blocks on tower " + (a.t + 1);
+    note(state, s, what, { t: a.act === "move" || (a.act === "flip" && a.to !== undefined && a.to !== null) ? a.to : a.t });
     state.moves++;
     if (--state.left <= 0) state.phase = "submit";
     return null;
