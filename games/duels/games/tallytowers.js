@@ -2,9 +2,10 @@
 // then each block below applies to the total (+3, −2, ×4). Everyone holds their own random hand of 10 blocks (just one
 // plain number) and 3 target numbers (secret or public). Each tower starts with 3 blocks, one plain number somewhere in it. Towers work like stacks: on your turn you must take exactly 3 actions: play a block from
 // your hand onto the top of any tower, pick a block and lift it with everything above it onto the top of another tower,
-// or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Towers can be nonsense while you build. After your 3 actions you
-// may submit one tower: if it makes sense and equals one of your targets, you claim it and everyone gets 2 new operator
-// blocks of their own (never plain numbers). No tower gets wiped. First to claim all 3 targets wins.
+// or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Once a turn you may also
+// throw away a block from your hand for a 4th action. Towers can be nonsense while you build. After your actions you
+// may submit one tower: if it makes sense and equals one of your targets, you claim it; everyone else gets 2 new operator
+// blocks of their own and you get 1 (never plain numbers). No tower gets wiped. First to claim all 3 targets wins.
 const { seats } = require("../rank");
 const SPOTS = 4;
 const HAND = 10;
@@ -96,6 +97,7 @@ function apply(towers, hand, a) {
 function startTurn(state, ctx) {
     state.phase = "act";
     state.left = ACTIONS;
+    state.discarded = false; // the once-a-turn "throw a block away for an extra action"
     const id = ++state.tick;
     state.deadline = state.timed ? ctx.now() + TURN_MS : null;
     if (state.timed) ctx.later(TURN_MS, () => state.tick === id && !state.over && timeout(state, ctx));
@@ -129,9 +131,13 @@ function next(state, ctx) {
     startTurn(state, ctx);
 }
 // after a claim: everyone gets 2 new operator blocks of their own (never plain numbers), and play moves on
+// a claim: the claimer gets 1 new block, everyone else 2, so whoever is behind can catch up
 function reward(state, ctx) {
-    state.hands.forEach((h) => h.push(opBlock(state, ctx.rng), opBlock(state, ctx.rng)));
-    note(state, state.turn, "Everyone gets 2 new blocks");
+    state.hands.forEach((h, s) => {
+        h.push(opBlock(state, ctx.rng));
+        if (s !== state.turn) h.push(opBlock(state, ctx.rng));
+    });
+    note(state, state.turn, "Everyone else gets 2 new blocks, the claimer gets 1");
     next(state, ctx);
 }
 
@@ -143,6 +149,7 @@ function pub(state) {
         turn: state.turn,
         phase: state.phase,
         left: state.left,
+        discarded: Boolean(state.discarded),
         deadline: state.deadline,
         over: state.over,
         open: state.open,
@@ -215,6 +222,17 @@ module.exports = {
             if (state.phase !== "act") return { error: "You've used your " + ACTIONS + " actions. Submit a tower or skip." };
             const err = act(state, seat, p, ctx);
             return err ? { error: err } : { ok: true };
+        }
+        if (p.act === "discard") {
+            if (state.phase !== "act") return { error: "You can only do that during your actions." };
+            if (state.discarded) return { error: "You've already thrown a block away this turn." };
+            const i = state.hands[seat].findIndex((b) => b.id === p.id);
+            if (i < 0) return { error: "That block isn't in your hand." };
+            const b = state.hands[seat].splice(i, 1)[0];
+            state.discarded = true;
+            state.left++;
+            note(state, seat, "threw away " + label(b) + " for an extra action");
+            return { ok: true };
         }
         if (p.act === "pass") {
             if (state.phase !== "act" || actions(state, seat).length) return { error: "You still have moves to make." };
