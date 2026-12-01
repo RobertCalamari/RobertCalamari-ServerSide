@@ -176,10 +176,17 @@ module.exports = {
         state.hands = seats(n).map(() => dealHand(state, rng));
         // each tower starts with 3 blocks: one plain number, somewhere in it
         for (let t = 0; t < SPOTS; t++) state.towers.push(startTower(state, rng));
+        // every target is a different number across all players, so nobody ever shares one (or rides someone's tower)
+        const taken = new Set();
         state.targets = seats(n).map(() => {
-            const set = new Set();
-            while (set.size < TARGETS) set.add(Math.floor(rng() * 101));
-            return [...set].sort((a, b) => a - b);
+            const mine = [];
+            while (mine.length < TARGETS) {
+                const x = Math.floor(rng() * 101);
+                if (taken.has(x)) continue;
+                taken.add(x);
+                mine.push(x);
+            }
+            return mine.sort((a, b) => a - b);
         });
         // nobody gets a free win: no starting tower may already equal anyone's target
         const all = new Set(state.targets.flat());
