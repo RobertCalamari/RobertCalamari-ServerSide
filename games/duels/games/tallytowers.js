@@ -1,0 +1,243 @@
+// Tally Towers: four shared towers of number blocks. A tower reads top down as a running sum: a plain number on top,
+// then each block below applies to the total (+3, −2, ×4). Everyone holds the same hand of 10 blocks and 3 target
+// numbers (secret or public). On your turn you must take exactly 2 actions: play a block from your hand onto the top or
+// bottom of any tower, move a run of blocks from the top or bottom of one tower onto another, or flip a run of blocks
+// over (like a sandwich: the bottom one ends up on top). Towers can be nonsense while you build. After your 2 actions you
+// may submit one tower: if it makes sense and equals one of your targets, you claim it, wipe a tower of your choice, and
+// everyone gets 2 copies of a new block. First to claim all 3 targets wins.
+const { seats } = require("../rank");
+const SPOTS = 4;
+const HAND = 10;
+const TARGETS = 3;
+const TURN_MS = 75000;
+
+// a random block: a plain number, or an operator with a number
+function block(state, rng) {
+    const r = rng();
+    const id = ++state.ids;
+    if (r < 0.25) return { id, n: 1 + Math.floor(rng() * 9) };
+    if (r < 0.55) return { id, op: "+", n: 1 + Math.floor(rng() * 9) };
+    if (r < 0.8) return { id, op: "-", n: 1 + Math.floor(rng() * 9) };
+    return { id, op: "*", n: 2 + Math.floor(rng() * 3) };
+}
+const copy = (state, b) => ({ ...b, id: ++state.ids });
+const label = (b) => (b.op ? { "+": "+", "-": "−", "*": "×" }[b.op] + b.n : String(b.n));
+// a tower only counts if it reads as a real equation: one plain number on top, operators below
+const valid = (t) => t.length > 0 && !t[0].op && t.slice(1).every((b) => b.op);
+function value(t) {
+    if (!valid(t)) return null;
+    let v = t[0].n;
+    for (const b of t.slice(1)) v = b.op === "+" ? v + b.n : b.op === "-" ? v - b.n : v * b.n;
+    return v;
+}
+
+// every action a player could take right now (used for timeouts and bots)
+function actions(state, seat) {
+    const out = [];
+    const hand = state.hands[seat];
+    const ends = ["top", "bottom"];
+    hand.forEach((b) => {
+        for (let t = 0; t < SPOTS; t++) for (const end of state.towers[t].length ? ends : ["top"]) out.push({ act: "play", id: b.id, t, end });
+    });
+    state.towers.forEach((tw, t) => {
+        for (let k = 1; k <= tw.length; k++)
+            for (const from of k === tw.length ? ["top"] : ends) {
+                for (let u = 0; u < SPOTS; u++) if (u !== t) for (const end of state.towers[u].length ? ends : ["top"]) out.push({ act: "move", t, k, from, to: u, end });
+                if (k >= 2) out.push({ act: "flip", t, k, from });
+            }
+    });
+    return out;
+}
+// carry out one action on towers/hand in place; returns an error string or null
+function apply(towers, hand, a) {
+    const put = (t, list, end) => (end === "bottom" ? towers[t].push(...list) : towers[t].unshift(...list));
+    if (a.act === "play") {
+        const i = hand.findIndex((b) => b.id === a.id);
+        if (i < 0) return "That block isn't in your hand.";
+        if (!towers[a.t]) return "Pick a tower.";
+        put(a.t, [hand.splice(i, 1)[0]], a.end);
+        return null;
+    }
+    const tw = towers[a.t];
+    if (!tw || !Number.isInteger(a.k) || a.k < 1 || a.k > tw.length) return "Pick some blocks in a tower.";
+    const take = () => (a.from === "bottom" ? tw.splice(tw.length - a.k, a.k) : tw.splice(0, a.k));
+    if (a.act === "move") {
+        if (!towers[a.to] || a.to === a.t) return "Move them to a different tower.";
+        put(a.to, take(), a.end);
+        return null;
+    }
+    if (a.act === "flip") {
+        if (a.k < 2) return "Flip at least 2 blocks.";
+        const run = take().reverse();
+        if (a.from === "bottom") tw.push(...run);
+        else tw.unshift(...run);
+        return null;
+    }
+    return "Bad move.";
+}
+
+function startTurn(state, ctx) {
+    state.phase = "act";
+    state.left = 2;
+    const id = ++state.tick;
+    state.deadline = state.timed ? ctx.now() + TURN_MS : null;
+    if (state.timed) ctx.later(TURN_MS, () => state.tick === id && !state.over && timeout(state, ctx));
+}
+// out of time: random actions to finish the turn, no submit, clear a random tower if one is owed
+function timeout(state, ctx) {
+    const s = state.turn;
+    while (state.phase === "act") {
+        const list = actions(state, s);
+        if (!list.length) break;
+        act(state, s, list[Math.floor(ctx.rng() * list.length)], ctx);
+    }
+    if (state.phase === "submit") note(state, s, "ran out of time");
+    if (state.phase === "clear") return clear(state, s, Math.floor(ctx.rng() * SPOTS), ctx);
+    next(state, ctx);
+}
+function note(state, s, text, extra) {
+    state.log.push({ n: ++state.seq, s, text, ...extra });
+    if (state.log.length > 30) state.log.shift();
+}
+function act(state, s, a, ctx) {
+    const err = apply(state.towers, state.hands[s], a);
+    if (err) return err;
+    const what = a.act === "play" ? "played " + label(state.towers[a.t][a.end === "bottom" ? state.towers[a.t].length - 1 : 0]) + " on tower " + (a.t + 1) : a.act === "move" ? "moved " + a.k + " block" + (a.k > 1 ? "s" : "") + " from tower " + (a.t + 1) + " to tower " + (a.to + 1) : "flipped " + a.k + " blocks on tower " + (a.t + 1);
+    note(state, s, what, { t: a.act === "move" ? a.to : a.t });
+    state.moves++;
+    if (--state.left <= 0) state.phase = "submit";
+    return null;
+}
+function next(state, ctx) {
+    state.turn = (state.turn + 1) % state.n;
+    startTurn(state, ctx);
+}
+function clear(state, s, t, ctx) {
+    state.towers[t] = [];
+    // everyone gets 2 of the same new block
+    const b = block(state, ctx.rng);
+    state.hands.forEach((h) => h.push(copy(state, b), copy(state, b)));
+    note(state, s, "cleared tower " + (t + 1) + ". Everyone gets 2× " + label(b), { gift: label(b) });
+    next(state, ctx);
+}
+
+function pub(state) {
+    return {
+        n: state.n,
+        towers: state.towers,
+        values: state.towers.map(value),
+        turn: state.turn,
+        phase: state.phase,
+        left: state.left,
+        deadline: state.deadline,
+        over: state.over,
+        open: state.open,
+        hands: state.hands.map((h) => h.length),
+        claimed: state.claimed,
+        targets: state.open || state.over ? state.targets : null,
+        need: TARGETS,
+        log: state.log.slice(-8),
+        last: state.last,
+    };
+}
+
+module.exports = {
+    id: "tallytowers",
+    name: "Tally Towers",
+    kind: "turn",
+    quick: false,
+    players: [2, 6],
+    options: { timer: [true, false], targets: ["secret", "public"] },
+    value,
+    valid,
+    actions,
+    apply,
+    init({ rng, ctx, players = 2, options = {} }) {
+        const n = players;
+        const state = {
+            n, ids: 0, seq: 0, tick: 0, moves: 0, turn: Math.floor(rng() * n), phase: "act", left: 2, deadline: null, over: false, winner: null,
+            timed: options.timer !== false, open: options.targets === "public", towers: [], hands: [], targets: [], claimed: [], log: [], last: null,
+        };
+        // everyone starts with the same 10 blocks (at least 2 plain numbers)
+        const base = Array.from({ length: HAND }, () => block(state, rng));
+        for (let k = 0; base.filter((b) => !b.op).length < 2 && k < HAND; k++) if (base[k].op) base[k] = { id: base[k].id, n: 1 + Math.floor(rng() * 9) };
+        state.hands = seats(n).map(() => base.map((b) => copy(state, b)));
+        // each tower starts with an easy pair: a number and a + or −
+        for (let t = 0; t < SPOTS; t++) state.towers.push([{ id: ++state.ids, n: 1 + Math.floor(rng() * 9) }, { id: ++state.ids, op: rng() < 0.6 ? "+" : "-", n: 1 + Math.floor(rng() * 9) }]);
+        state.targets = seats(n).map(() => {
+            const set = new Set();
+            while (set.size < TARGETS) set.add(Math.floor(rng() * 101));
+            return [...set].sort((a, b) => a - b);
+        });
+        state.claimed = seats(n).map(() => []);
+        startTurn(state, ctx);
+        return state;
+    },
+    view(state, seat) {
+        const v = pub(state);
+        v.myTurn = !state.over && state.turn === seat;
+        v.hand = state.hands[seat] || [];
+        v.mine = state.targets[seat] || [];
+        return v;
+    },
+    tv(state) {
+        return pub(state);
+    },
+    move(state, seat, p, ctx) {
+        if (state.over) return { error: "The game's over." };
+        if (!p || typeof p !== "object") return { error: "Bad move." };
+        if (state.turn !== seat) return { error: "It's not your turn." };
+        if (["play", "move", "flip"].includes(p.act)) {
+            if (state.phase !== "act") return { error: "You've used your 2 actions. Submit a tower or skip." };
+            const err = act(state, seat, p, ctx);
+            return err ? { error: err } : { ok: true };
+        }
+        if (p.act === "pass") {
+            if (state.phase !== "act" || actions(state, seat).length) return { error: "You still have moves to make." };
+            state.phase = "submit";
+            return { ok: true };
+        }
+        if (p.act === "skip") {
+            if (state.phase !== "submit") return { error: "Take your 2 actions first." };
+            next(state, ctx);
+            return { ok: true };
+        }
+        if (p.act === "submit") {
+            if (state.phase !== "submit") return { error: "Take your 2 actions first." };
+            const tw = state.towers[p.t];
+            if (!tw) return { error: "Pick a tower." };
+            const v = value(tw);
+            const open = state.targets[seat].filter((x) => !state.claimed[seat].includes(x));
+            state.last = { s: seat, t: p.t, v, ok: v !== null && open.includes(v), n: ++state.seq };
+            if (!state.last.ok) {
+                note(state, seat, v === null ? "submitted tower " + (p.t + 1) + " but it doesn't make sense" : "submitted tower " + (p.t + 1) + " (= " + v + ") but that's not a target");
+                next(state, ctx);
+                return { ok: true };
+            }
+            state.claimed[seat].push(v);
+            note(state, seat, "claimed " + v + " with tower " + (p.t + 1) + "!", { good: true });
+            if (state.claimed[seat].length >= TARGETS) {
+                state.over = true;
+                state.winner = seat;
+                state.deadline = null;
+                state.tick++;
+                return { ok: true };
+            }
+            state.phase = "clear";
+            return { ok: true };
+        }
+        if (p.act === "clear") {
+            if (state.phase !== "clear") return { error: "Nothing to clear." };
+            if (!state.towers[p.t]) return { error: "Pick a tower to clear." };
+            clear(state, seat, p.t, ctx);
+            return { ok: true };
+        }
+        return { error: "Bad move." };
+    },
+    result(state) {
+        if (!state.over) return null;
+        const w = state.winner;
+        const places = seats(state.n).map((s) => (s === w ? 1 : 2 + state.claimed.filter((c, i) => i !== w && c.length > state.claimed[s].length).length));
+        return { winner: w, places, text: "Claimed all " + TARGETS + " targets first" };
+    },
+};

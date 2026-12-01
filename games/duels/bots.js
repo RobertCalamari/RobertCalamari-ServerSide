@@ -1439,7 +1439,79 @@ function critterBot(v, k) {
     return { move: { act: "ready" }, wait };
 }
 
+// tally towers: looks for a pair of actions that makes a tower hit one of its targets, else gets a tower close to one
+function tallyBot(v, k) {
+    if (!v.myTurn) return null;
+    const g = G("tallytowers");
+    const st = k.state;
+    const s = k.seat;
+    const hard = k.level === "hard";
+    const wait = think(k, [1200, 2800], [800, 1800]);
+    const open = st.targets[s].filter((x) => !st.claimed[s].includes(x));
+    const score = (towers) => {
+        let best = -1e9;
+        let sum = 0;
+        towers.forEach((tw) => {
+            const val = g.value(tw);
+            if (val === null) return;
+            const gap = Math.min(...open.map((x) => Math.abs(x - val)));
+            const sc = gap === 0 ? 1000 : Math.max(0, 30 - gap);
+            best = Math.max(best, sc);
+            sum += sc;
+        });
+        return best + sum * 0.05;
+    };
+    const tryAct = (towers, hand, a) => {
+        const tw = towers.map((x) => x.slice());
+        const h = hand.slice();
+        return g.apply(tw, h, a) ? null : { tw, h };
+    };
+    if (v.phase === "submit") {
+        const t = st.towers.findIndex((tw) => open.includes(g.value(tw)));
+        return { move: t >= 0 ? { act: "submit", t } : { act: "skip" }, wait };
+    }
+    if (v.phase === "clear") {
+        // wipe the tower that's least use to us
+        let worst = 0;
+        let low = 1e9;
+        st.towers.forEach((tw, i) => {
+            const sc = score([tw]);
+            if (sc < low) [low, worst] = [sc, i];
+        });
+        return { move: { act: "clear", t: worst }, wait };
+    }
+    const first = g.actions(st, s);
+    if (!first.length) return { move: { act: "pass" }, wait };
+    const key = st.moves + ":" + st.turn;
+    if (k.mem.key === key && k.mem.plan && k.mem.plan.length) return { move: k.mem.plan.shift(), wait };
+    const sample = (list, cap) => (list.length <= cap ? list : list.slice().sort(() => k.rng() - 0.5).slice(0, cap));
+    let best = null;
+    let bestSc = -1e9;
+    for (const a of sample(first, hard ? 260 : 80)) {
+        const r = tryAct(st.towers, st.hands[s], a);
+        if (!r) continue;
+        let sc = score(r.tw);
+        let plan = [a];
+        if (hard && st.left === 2) {
+            const fake = { towers: r.tw, hands: st.hands.map((h, i) => (i === s ? r.h : h)) };
+            for (const b of sample(g.actions(fake, s), 120)) {
+                const r2 = tryAct(r.tw, r.h, b);
+                if (!r2) continue;
+                const s2 = score(r2.tw);
+                if (s2 > sc) [sc, plan] = [s2, [a, b]];
+            }
+        }
+        sc += k.rng() * (hard ? 1 : 12);
+        if (sc > bestSc) [bestSc, best] = [sc, plan];
+    }
+    if (!best) return { move: first[0], wait };
+    k.mem.key = st.moves + 1 + ":" + st.turn;
+    k.mem.plan = best.slice(1);
+    return { move: best[0], wait };
+}
+
 const BOTS = {
+    tallytowers: tallyBot,
     critters: critterBot,
     recipe: recipeBot,
     neverbet: neverBot,
