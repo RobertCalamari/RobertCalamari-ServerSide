@@ -1,8 +1,8 @@
 // Tally Towers: four shared towers of number blocks. A tower reads top down as a running sum: a plain number on top,
 // then each block below applies to the total (+3, −2, ×4). Everyone holds the same hand of 10 blocks and 3 target
-// numbers (secret or public). On your turn you must take exactly 2 actions: play a block from your hand onto the top or
-// bottom of any tower, move a run of blocks from the top or bottom of one tower onto another, or flip a run of blocks
-// over (like a sandwich: the bottom one ends up on top). Towers can be nonsense while you build. After your 2 actions you
+// numbers (secret or public). Towers work like stacks: on your turn you must take exactly 2 actions: play a block from
+// your hand onto the top of any tower, pick a block and lift it with everything above it onto the top of another tower,
+// or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Towers can be nonsense while you build. After your 2 actions you
 // may submit one tower: if it makes sense and equals one of your targets, you claim it, wipe a tower of your choice, and
 // everyone gets 2 copies of a new block. First to claim all 3 targets wins.
 const { seats } = require("../rank");
@@ -35,42 +35,39 @@ function value(t) {
 function actions(state, seat) {
     const out = [];
     const hand = state.hands[seat];
-    const ends = ["top", "bottom"];
     hand.forEach((b) => {
-        for (let t = 0; t < SPOTS; t++) for (const end of state.towers[t].length ? ends : ["top"]) out.push({ act: "play", id: b.id, t, end });
+        for (let t = 0; t < SPOTS; t++) out.push({ act: "play", id: b.id, t, end: "top" });
     });
     state.towers.forEach((tw, t) => {
-        for (let k = 1; k <= tw.length; k++)
-            for (const from of k === tw.length ? ["top"] : ends) {
-                for (let u = 0; u < SPOTS; u++) if (u !== t) for (const end of state.towers[u].length ? ends : ["top"]) out.push({ act: "move", t, k, from, to: u, end });
-                if (k >= 2) out.push({ act: "flip", t, k, from });
-            }
+        for (let k = 1; k <= tw.length; k++) {
+            for (let u = 0; u < SPOTS; u++) if (u !== t) out.push({ act: "move", t, k, from: "top", to: u, end: "top" });
+            if (k >= 2) out.push({ act: "flip", t, k, from: "top" });
+        }
     });
     return out;
 }
 // carry out one action on towers/hand in place; returns an error string or null
 function apply(towers, hand, a) {
-    const put = (t, list, end) => (end === "bottom" ? towers[t].push(...list) : towers[t].unshift(...list));
+    // towers are stacks: blocks only ever go on top, and come off the top
+    const put = (t, list) => towers[t].unshift(...list);
     if (a.act === "play") {
         const i = hand.findIndex((b) => b.id === a.id);
         if (i < 0) return "That block isn't in your hand.";
         if (!towers[a.t]) return "Pick a tower.";
-        put(a.t, [hand.splice(i, 1)[0]], a.end);
+        put(a.t, [hand.splice(i, 1)[0]]);
         return null;
     }
     const tw = towers[a.t];
     if (!tw || !Number.isInteger(a.k) || a.k < 1 || a.k > tw.length) return "Pick some blocks in a tower.";
-    const take = () => (a.from === "bottom" ? tw.splice(tw.length - a.k, a.k) : tw.splice(0, a.k));
+    const take = () => tw.splice(0, a.k);
     if (a.act === "move") {
         if (!towers[a.to] || a.to === a.t) return "Move them to a different tower.";
-        put(a.to, take(), a.end);
+        put(a.to, take());
         return null;
     }
     if (a.act === "flip") {
         if (a.k < 2) return "Flip at least 2 blocks.";
-        const run = take().reverse();
-        if (a.from === "bottom") tw.push(...run);
-        else tw.unshift(...run);
+        tw.unshift(...take().reverse());
         return null;
     }
     return "Bad move.";
@@ -102,7 +99,7 @@ function note(state, s, text, extra) {
 function act(state, s, a, ctx) {
     const err = apply(state.towers, state.hands[s], a);
     if (err) return err;
-    const what = a.act === "play" ? "played " + label(state.towers[a.t][a.end === "bottom" ? state.towers[a.t].length - 1 : 0]) + " on tower " + (a.t + 1) : a.act === "move" ? "moved " + a.k + " block" + (a.k > 1 ? "s" : "") + " from tower " + (a.t + 1) + " to tower " + (a.to + 1) : "flipped " + a.k + " blocks on tower " + (a.t + 1);
+    const what = a.act === "play" ? "played " + label(state.towers[a.t][0]) + " on tower " + (a.t + 1) : a.act === "move" ? "moved " + a.k + " block" + (a.k > 1 ? "s" : "") + " from tower " + (a.t + 1) + " to tower " + (a.to + 1) : "flipped " + a.k + " blocks on tower " + (a.t + 1);
     note(state, s, what, { t: a.act === "move" ? a.to : a.t });
     state.moves++;
     if (--state.left <= 0) state.phase = "submit";
@@ -161,6 +158,10 @@ module.exports = {
         // everyone starts with the same 10 blocks (at least 2 plain numbers)
         const base = Array.from({ length: HAND }, () => block(state, rng));
         for (let k = 0; base.filter((b) => !b.op).length < 2 && k < HAND; k++) if (base[k].op) base[k] = { id: base[k].id, n: 1 + Math.floor(rng() * 9) };
+        // and exactly 2 multiplication blocks, swapped in for + / − blocks
+        const times = () => base.filter((b) => b.op === "*").length;
+        for (let k = HAND - 1; k >= 0 && times() > 2; k--) if (base[k].op === "*") base[k] = { id: base[k].id, op: "+", n: 1 + Math.floor(rng() * 9) };
+        for (let k = HAND - 1; k >= 0 && times() < 2; k--) if (base[k].op && base[k].op !== "*") base[k] = { id: base[k].id, op: "*", n: 2 + Math.floor(rng() * 3) };
         state.hands = seats(n).map(() => base.map((b) => copy(state, b)));
         // each tower starts with an easy pair: a number and a + or −
         for (let t = 0; t < SPOTS; t++) state.towers.push([{ id: ++state.ids, n: 1 + Math.floor(rng() * 9) }, { id: ++state.ids, op: rng() < 0.6 ? "+" : "-", n: 1 + Math.floor(rng() * 9) }]);
@@ -168,6 +169,14 @@ module.exports = {
             const set = new Set();
             while (set.size < TARGETS) set.add(Math.floor(rng() * 101));
             return [...set].sort((a, b) => a - b);
+        });
+        // nobody gets a free win: no starting tower may already equal anyone's target
+        const all = new Set(state.targets.flat());
+        state.towers.forEach((tw) => {
+            for (let k = 0; all.has(value(tw)) && k < 50; k++) {
+                tw[0].n = 1 + Math.floor(rng() * 9);
+                tw[1].n = 1 + Math.floor(rng() * 9);
+            }
         });
         state.claimed = seats(n).map(() => []);
         startTurn(state, ctx);
