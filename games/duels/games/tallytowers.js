@@ -3,8 +3,8 @@
 // plain number) and 3 target numbers (secret or public). Each tower starts with 3 blocks, one plain number somewhere in it. Towers work like stacks: on your turn you must take exactly 2 actions: play a block from
 // your hand onto the top of any tower, pick a block and lift it with everything above it onto the top of another tower,
 // or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Towers can be nonsense while you build. After your 2 actions you
-// may submit one tower: if it makes sense and equals one of your targets, you claim it, wipe a tower of your choice, and
-// everyone gets 2 new operator blocks of their own (never plain numbers). First to claim all 3 targets wins.
+// may submit one tower: if it makes sense and equals one of your targets, you claim it and everyone gets 2 new operator
+// blocks of their own (never plain numbers). No tower gets wiped. First to claim all 3 targets wins.
 const { seats } = require("../rank");
 const SPOTS = 4;
 const HAND = 10;
@@ -96,7 +96,7 @@ function startTurn(state, ctx) {
     state.deadline = state.timed ? ctx.now() + TURN_MS : null;
     if (state.timed) ctx.later(TURN_MS, () => state.tick === id && !state.over && timeout(state, ctx));
 }
-// out of time: random actions to finish the turn, no submit, clear a random tower if one is owed
+// out of time: random actions to finish the turn, then move on without submitting
 function timeout(state, ctx) {
     const s = state.turn;
     while (state.phase === "act") {
@@ -105,7 +105,6 @@ function timeout(state, ctx) {
         act(state, s, list[Math.floor(ctx.rng() * list.length)], ctx);
     }
     if (state.phase === "submit") note(state, s, "ran out of time");
-    if (state.phase === "clear") return clear(state, s, Math.floor(ctx.rng() * SPOTS), ctx);
     next(state, ctx);
 }
 function note(state, s, text, extra) {
@@ -125,11 +124,10 @@ function next(state, ctx) {
     state.turn = (state.turn + 1) % state.n;
     startTurn(state, ctx);
 }
-function clear(state, s, t, ctx) {
-    state.towers[t] = [];
-    // everyone gets 2 new operator blocks of their own (never plain numbers)
+// after a claim: everyone gets 2 new operator blocks of their own (never plain numbers), and play moves on
+function reward(state, ctx) {
     state.hands.forEach((h) => h.push(opBlock(state, ctx.rng), opBlock(state, ctx.rng)));
-    note(state, s, "cleared tower " + (t + 1) + ". Everyone gets 2 new blocks");
+    note(state, state.turn, "Everyone gets 2 new blocks");
     next(state, ctx);
 }
 
@@ -238,13 +236,7 @@ module.exports = {
                 state.tick++;
                 return { ok: true };
             }
-            state.phase = "clear";
-            return { ok: true };
-        }
-        if (p.act === "clear") {
-            if (state.phase !== "clear") return { error: "Nothing to clear." };
-            if (!state.towers[p.t]) return { error: "Pick a tower to clear." };
-            clear(state, seat, p.t, ctx);
+            reward(state, ctx);
             return { ok: true };
         }
         return { error: "Bad move." };

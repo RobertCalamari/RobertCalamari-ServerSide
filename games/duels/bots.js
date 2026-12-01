@@ -1470,16 +1470,6 @@ function tallyBot(v, k) {
         const t = st.towers.findIndex((tw) => open.includes(g.value(tw)));
         return { move: t >= 0 ? { act: "submit", t } : { act: "skip" }, wait };
     }
-    if (v.phase === "clear") {
-        // wipe the tower that's least use to us
-        let worst = 0;
-        let low = 1e9;
-        st.towers.forEach((tw, i) => {
-            const sc = score([tw]);
-            if (sc < low) [low, worst] = [sc, i];
-        });
-        return { move: { act: "clear", t: worst }, wait };
-    }
     const first = g.actions(st, s);
     if (!first.length) return { move: { act: "pass" }, wait };
     const key = st.moves + ":" + st.turn;
