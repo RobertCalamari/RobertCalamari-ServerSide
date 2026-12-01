@@ -1,8 +1,8 @@
 // Tally Towers: four shared towers of number blocks. A tower reads top down as a running sum: a plain number on top,
 // then each block below applies to the total (+3, −2, ×4). Everyone holds their own random hand of 10 blocks (just one
-// plain number) and 3 target numbers (secret or public). Each tower starts with 3 blocks, one plain number somewhere in it. Towers work like stacks: on your turn you must take exactly 2 actions: play a block from
+// plain number) and 3 target numbers (secret or public). Each tower starts with 3 blocks, one plain number somewhere in it. Towers work like stacks: on your turn you must take exactly 3 actions: play a block from
 // your hand onto the top of any tower, pick a block and lift it with everything above it onto the top of another tower,
-// or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Towers can be nonsense while you build. After your 2 actions you
+// or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Towers can be nonsense while you build. After your 3 actions you
 // may submit one tower: if it makes sense and equals one of your targets, you claim it and everyone gets 2 new operator
 // blocks of their own (never plain numbers). No tower gets wiped. First to claim all 3 targets wins.
 const { seats } = require("../rank");
@@ -10,6 +10,7 @@ const SPOTS = 4;
 const HAND = 10;
 const TARGETS = 3;
 const TURN_MS = 75000;
+const ACTIONS = 3; // actions every turn
 
 // an operator block only (+, − or ×), never a plain number
 function opBlock(state, rng) {
@@ -94,7 +95,7 @@ function apply(towers, hand, a) {
 
 function startTurn(state, ctx) {
     state.phase = "act";
-    state.left = 2;
+    state.left = ACTIONS;
     const id = ++state.tick;
     state.deadline = state.timed ? ctx.now() + TURN_MS : null;
     if (state.timed) ctx.later(TURN_MS, () => state.tick === id && !state.over && timeout(state, ctx));
@@ -168,7 +169,7 @@ module.exports = {
     init({ rng, ctx, players = 2, options = {} }) {
         const n = players;
         const state = {
-            n, ids: 0, seq: 0, tick: 0, moves: 0, turn: Math.floor(rng() * n), phase: "act", left: 2, deadline: null, over: false, winner: null,
+            n, ids: 0, seq: 0, tick: 0, moves: 0, turn: Math.floor(rng() * n), phase: "act", left: ACTIONS, deadline: null, over: false, winner: null,
             timed: options.timer !== false, open: options.targets === "public", towers: [], hands: [], targets: [], claimed: [], log: [], last: null,
         };
         // every player gets their own random hand (1 plain number each)
@@ -204,7 +205,7 @@ module.exports = {
         if (!p || typeof p !== "object") return { error: "Bad move." };
         if (state.turn !== seat) return { error: "It's not your turn." };
         if (["play", "move", "flip"].includes(p.act)) {
-            if (state.phase !== "act") return { error: "You've used your 2 actions. Submit a tower or skip." };
+            if (state.phase !== "act") return { error: "You've used your " + ACTIONS + " actions. Submit a tower or skip." };
             const err = act(state, seat, p, ctx);
             return err ? { error: err } : { ok: true };
         }
@@ -214,12 +215,12 @@ module.exports = {
             return { ok: true };
         }
         if (p.act === "skip") {
-            if (state.phase !== "submit") return { error: "Take your 2 actions first." };
+            if (state.phase !== "submit") return { error: "Take your " + ACTIONS + " actions first." };
             next(state, ctx);
             return { ok: true };
         }
         if (p.act === "submit") {
-            if (state.phase !== "submit") return { error: "Take your 2 actions first." };
+            if (state.phase !== "submit") return { error: "Take your " + ACTIONS + " actions first." };
             const tw = state.towers[p.t];
             if (!tw) return { error: "Pick a tower." };
             const v = value(tw);

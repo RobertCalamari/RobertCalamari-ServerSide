@@ -1482,7 +1482,7 @@ function tallyBot(v, k) {
         if (!r) continue;
         let sc = score(r.tw);
         let plan = [a];
-        if (hard && st.left === 2) {
+        if (hard && st.left >= 2) {
             const fake = { towers: r.tw, hands: st.hands.map((h, i) => (i === s ? r.h : h)) };
             for (const b of sample(g.actions(fake, s), 120)) {
                 const r2 = tryAct(r.tw, r.h, b);
