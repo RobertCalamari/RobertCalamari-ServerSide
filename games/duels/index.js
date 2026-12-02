@@ -5,7 +5,7 @@
 // Each game lives in ./games/<id>.js and follows the contract in ./CONTRACT.md.
 const fs = require("fs");
 const path = require("path");
-const { makeCode, makeKey, cleanName, cleanCode, startSweeper, safe } = require("../roomUtils");
+const { makeCode, makeKey, cleanName, cleanCode, startSweeper, safe, listRooms, findRoom } = require("../roomUtils");
 
 const GAMES = {};
 for (const f of fs.readdirSync(path.join(__dirname, "games"))) {
@@ -15,6 +15,9 @@ for (const f of fs.readdirSync(path.join(__dirname, "games"))) {
 }
 
 const rooms = new Map();
+listRooms((code) => (rooms.get(code).group ? "play" : "duels"), (code) => rooms.has(code));
+// games with their own pages and rooms that a group room can take everyone to, and back
+const TRIPS = ["categoryclash", "passwordchaos", "robbiesgame", "codenames", "spyfall", "trustnoone"];
 const MAX_GROUP = 16;
 // lobby extras: a player picks one of AVATARS (the phones draw them), and anyone can throw a quick reaction
 const AVATARS = 24;
@@ -23,6 +26,7 @@ const { BOTS } = require("./bots");
 const BOT_NAMES = ["Botsworth", "Chip", "Sprocket", "Pixel", "Gizmo", "Widget", "Bolt", "Ziggy", "Nova", "Rusty", "Byte", "Cog", "Dynamo", "Echo", "Flux"];
 const isBot = (s) => !!(s && s.bot);
 const HOST_GRACE_MS = 15000;
+const graceOf = (room) => (room.trip ? 120000 : HOST_GRACE_MS);
 
 function mulberry32(seed) {
     let a = seed >>> 0;
@@ -56,6 +60,8 @@ function newRoom(code, group) {
         notice: null,
         touched: Date.now(),
         matchNo: 0,
+        trip: null, // { no, game, code, host } while everyone is in one of TRIPS
+        tripNo: 0,
         pick: null, // the game the host has picked (group rooms), shown to everyone before it starts
     };
 }
@@ -70,6 +76,8 @@ module.exports = function attachDuels(io) {
         if (r) r.timers.forEach(clearTimeout);
         if (r && r.botLoop) clearInterval(r.botLoop);
     });
+    // a room whose people are off in another game isn't idle
+    setInterval(() => rooms.forEach((r) => { if (r.trip && r.seats.some((s) => s && s.connected && !isBot(s))) r.touched = Date.now(); }), 5 * 60 * 1000).unref();
 
     // ---------- bots: every few hundred ms each bot in the match looks at its view and maybe moves ----------
     function botTick(room) {
@@ -149,7 +157,7 @@ module.exports = function attachDuels(io) {
         }
         const players = room.seats.map((s, i) => (s ? { name: s.name, connected: s.connected, avatar: Number.isInteger(s.avatar) ? s.avatar : i % AVATARS, bot: s.bot ? s.bot.level : undefined } : null));
         const tvs = room.tvs.filter((t) => t.connected).length;
-        if (lite) return { lite: true, code: room.code, seat, players, host: room.host, tvs, match, serverNow: Date.now(), notice: null };
+        if (lite) return { lite: true, code: room.code, seat, players, host: room.host, tvs, match, trip: room.trip, serverNow: Date.now(), notice: null };
         return {
             code: room.code,
             group: room.group,
@@ -161,6 +169,8 @@ module.exports = function attachDuels(io) {
             match,
             gauntlet: room.gauntlet,
             pick: room.pick,
+            trip: room.trip,
+            trips: TRIPS,
             botGames: Object.keys(BOTS),
             games: catalog(),
             serverNow: Date.now(),
@@ -318,7 +328,7 @@ module.exports = function attachDuels(io) {
         socket.on("duel:join", safe((data, ack) => {
             if (typeof ack !== "function") return;
             const r = rooms.get(cleanCode(data && data.code));
-            if (!r) return ack({ ok: false, error: "That room code doesn't exist." });
+            if (!r) return ack({ ok: false, error: "That room code doesn't exist.", where: findRoom(cleanCode(data && data.code)) });
             if (data && data.group !== undefined && !!data.group !== r.group) {
                 return ack({ ok: false, error: r.group ? "That's a Game Night room. Join it at /gamenight." : "That's a 1v1 Duels room. Join it at /duels." });
             }
@@ -348,7 +358,7 @@ module.exports = function attachDuels(io) {
             const finalName = name || r.seats[s].name;
             const newKey = sit(r, s, finalName, r.seats[s] ? r.seats[s].key : null);
             const h = r.seats[r.host];
-            if (r.group && (!h || (!h.connected && Date.now() - (h.awayAt || 0) > HOST_GRACE_MS))) r.host = s;
+            if (r.group && (!h || (!h.connected && Date.now() - (h.awayAt || 0) > graceOf(r)))) r.host = s;
             ack({ ok: true, code: r.code, key: newKey, seat: s });
             broadcast(r);
         }));
@@ -357,7 +367,7 @@ module.exports = function attachDuels(io) {
         socket.on("duel:tv", safe((data, ack) => {
             if (typeof ack !== "function" || room) return;
             const r = rooms.get(cleanCode(data && data.code));
-            if (!r) return ack({ ok: false, error: "That room code doesn't exist." });
+            if (!r) return ack({ ok: false, error: "That room code doesn't exist.", where: findRoom(cleanCode(data && data.code)) });
             if (!r.group) return ack({ ok: false, error: "TV screens are for Game Night rooms." });
             const key = String((data && data.key) || "");
             tv = r.tvs.find((t) => key && t.key === key);
@@ -379,7 +389,7 @@ module.exports = function attachDuels(io) {
         socket.on("duel:pick", safe((data) => {
             if (!room || !room.group || !picker()) return;
             const id = data && data.game ? String(data.game) : null;
-            if (id !== null && !GAMES[id]) return;
+            if (id !== null && !GAMES[id] && !TRIPS.includes(id)) return;
             if (room.pick === id) return;
             room.pick = id;
             touch();
@@ -440,6 +450,7 @@ module.exports = function attachDuels(io) {
             if (room.match && !room.match.result) return;
             const id = String((data && data.game) || "");
             if (!GAMES[id]) return;
+            room.trip = null;
             const gauntlet = room.gauntlet;
             room.gauntlet = null;
             if (startMatch(room, id, data && data.options)) {
@@ -448,9 +459,37 @@ module.exports = function attachDuels(io) {
             } else room.gauntlet = gauntlet;
         }));
 
+        // off to another game: the host's device opens a room there and sends its code back, then everyone follows
+        socket.on("duel:trip", safe((data) => {
+            if (!room || !room.group || !picker()) return;
+            if (room.match && !room.match.result) return;
+            const game = String((data && data.game) || "");
+            if (!TRIPS.includes(game)) return;
+            clearTimers(room);
+            room.match = null;
+            room.gauntlet = null;
+            room.trip = { no: ++room.tripNo, game, code: null, host: seat };
+            touch();
+            broadcast(room);
+        }));
+        socket.on("duel:tripcode", safe((data) => {
+            if (!mine() || !room.trip || room.trip.host !== seat || !data || data.no !== room.trip.no) return;
+            const c = cleanCode(data.code);
+            if (c.length !== 4) return;
+            room.trip = { ...room.trip, code: c };
+            touch();
+            broadcast(room);
+        }));
+        socket.on("duel:back", safe(() => {
+            if (!mine() || !room.trip || (room.host !== seat && room.trip.host !== seat)) return;
+            room.trip = null;
+            touch();
+            broadcast(room);
+        }));
+
         socket.on("duel:gauntlet", safe((data) => {
             if (!picker() || !ready()) return;
-            if (room.match && !room.match.result) return;
+            if (room.trip || (room.match && !room.match.result)) return;
             const rounds = [3, 5, 7, 9].includes(Number(data && data.rounds)) ? Number(data.rounds) : 5;
             const list = quickList(room, rounds);
             if (!list) return;
@@ -555,7 +594,7 @@ module.exports = function attachDuels(io) {
                     setTimeout(safe(() => {
                         passHost(r);
                         broadcast(r);
-                    }), HOST_GRACE_MS).unref();
+                    }), graceOf(r)).unref();
                 }
                 broadcast(room);
             }

@@ -4,13 +4,14 @@
 // passes it to the TV and gives each player their own line. Answers to a prompt stay here and with
 // the host until the host reveals them.
 const crypto = require("crypto");
-const { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe } = require("./roomUtils");
+const { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe, listRooms } = require("./roomUtils");
 
 const MAX_PLAYERS = 24;
 const MAX_NIGHT = 200000;
 const TYPES = ["buzz", "pick", "number", "text"];
 
 const rooms = new Map();
+listRooms("robbiesgame", (code) => rooms.has(code));
 const pidOf = (key) => crypto.createHash("sha256").update(key).digest("hex").slice(0, 10);
 const cleanText = (s, max) => String(s == null ? "" : s).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
 const okKey = (k) => /^[0-9a-f]{32}$/.test(String(k || ""));

@@ -5,13 +5,14 @@
 //   - lets players join from their phones and pick a team (or be shuffled by the host),
 //   - relays the host's rendered screen to every phone so players can follow along.
 // Namespace: /categoryclash
-const { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe } = require("./roomUtils");
+const { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe, listRooms } = require("./roomUtils");
 
 const MAX_PLAYERS = 40;
 const MAX_TEAMS = 4;
 const MAX_MIRROR_CHARS = 2_500_000; // board HTML + an occasional picture
 
-const rooms = new Map(); // code -> room
+const rooms = new Map();
+listRooms("categoryclash", (code) => rooms.has(code));
 
 function newRoom(code, hostSocketId) {
     return {

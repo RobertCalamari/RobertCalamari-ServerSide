@@ -4,7 +4,7 @@
 // Everyone else joins on their phone and types their own password. The server checks each
 // password against the unlocked rules and tells the room who has passed, in what order.
 // The host can also play by giving a name when creating the room.
-const { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe } = require("./roomUtils");
+const { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe, listRooms } = require("./roomUtils");
 const { levelRules, chaosRules } = require("./passwordRules");
 
 const MAX_PLAYERS = 40;
@@ -12,6 +12,7 @@ const MAX_PASSWORD = 300;
 const LEVELS = levelRules.length;
 
 const rooms = new Map();
+listRooms("passwordchaos", (code) => rooms.has(code));
 
 function activeRules(room) {
     return room.ruleIds.map((id) => (id.startsWith("C") ? chaosRules[+id.slice(1)] : levelRules[room.level - 1][+id.slice(1)]));

@@ -6,11 +6,21 @@ const crypto = require("crypto");
 // No look-alike letters (I/O/0/1) so codes are easy to read off a TV.
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+// every game's rooms, so no two games hand out the same code and a code can be traced to its game
+const everyRoom = [];
+function listRooms(game, has) {
+    everyRoom.push({ game, has });
+}
+function findRoom(code) {
+    const r = everyRoom.find((x) => x.has(code));
+    return r ? (typeof r.game === "function" ? r.game(code) : r.game) : null;
+}
+
 function makeCode(taken) {
     for (let tries = 0; tries < 1000; tries++) {
         let code = "";
         for (let i = 0; i < 4; i++) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
-        if (!taken.has(code)) return code;
+        if (!taken.has(code) && !findRoom(code)) return code;
     }
     throw new Error("Could not allocate a room code");
 }
@@ -63,4 +73,4 @@ function safe(fn) {
     };
 }
 
-module.exports = { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe };
+module.exports = { makeCode, makeKey, cleanName, cleanCode, shuffle, startSweeper, safe, listRooms, findRoom };
