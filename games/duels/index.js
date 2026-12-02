@@ -339,6 +339,7 @@ module.exports = function attachDuels(io) {
                 if (!name) return ack({ ok: false, error: "Enter your name." });
                 const away = r.seats.findIndex((x) => x && !x.connected && x.name.toLowerCase() === name.toLowerCase());
                 if (r.group) {
+                    if (r.seats.some((x) => x && x.connected && x.name.toLowerCase() === name.toLowerCase())) return ack({ ok: false, error: "Someone in this room is already called " + name + ". Pick another name, or if that's you, close your other window and try again in a minute." });
                     if (away !== -1) s = away;
                     else {
                         if (active(r).length >= MAX_GROUP) return ack({ ok: false, error: "This room is full (" + MAX_GROUP + " players)." });
