@@ -3,7 +3,7 @@
 // plain number) and 3 target numbers (secret or public). Each tower starts with 3 blocks, one plain number somewhere in it. Towers work like stacks: on your turn you must take exactly 3 actions: play a block from
 // your hand onto the top of any tower, pick a block and lift it with everything above it onto the top of another tower,
 // or flip a block and everything above it over (like a sandwich: the lowest one ends up on top). Once a turn you may also
-// throw away a block from your hand for a 4th action. Towers can be nonsense while you build. After your actions you
+// throw away a block from your hand for a 4th action, even after the third. Towers can be nonsense while you build. After your actions you
 // may submit one tower: if it makes sense and equals one of your targets, you claim it; everyone else gets 2 new operator
 // blocks of their own and you get 1 (never plain numbers). No tower gets wiped. First to claim all 3 targets wins.
 const { seats } = require("../rank");
@@ -219,18 +219,18 @@ module.exports = {
         if (!p || typeof p !== "object") return { error: "Bad move." };
         if (state.turn !== seat) return { error: "It's not your turn." };
         if (["play", "move", "flip"].includes(p.act)) {
-            if (state.phase !== "act") return { error: "You've used your " + ACTIONS + " actions. Submit a tower or skip." };
+            if (state.phase !== "act") return { error: "You've used your " + ACTIONS + " actions. End your turn, or throw a block away for one more." };
             const err = act(state, seat, p, ctx);
             return err ? { error: err } : { ok: true };
         }
         if (p.act === "discard") {
-            if (state.phase !== "act") return { error: "You can only do that during your actions." };
             if (state.discarded) return { error: "You've already thrown a block away this turn." };
             const i = state.hands[seat].findIndex((b) => b.id === p.id);
             if (i < 0) return { error: "That block isn't in your hand." };
             const b = state.hands[seat].splice(i, 1)[0];
             state.discarded = true;
             state.left++;
+            state.phase = "act";
             note(state, seat, "threw away " + label(b) + " for an extra action");
             return { ok: true };
         }
@@ -250,12 +250,8 @@ module.exports = {
             if (!tw) return { error: "Pick a tower." };
             const v = value(tw);
             const open = state.targets[seat].filter((x) => !state.claimed[seat].includes(x));
-            state.last = { s: seat, t: p.t, v, ok: v !== null && open.includes(v), n: ++state.seq };
-            if (!state.last.ok) {
-                note(state, seat, v === null ? "submitted tower " + (p.t + 1) + " but it doesn't make sense" : "submitted tower " + (p.t + 1) + " (= " + v + ") but that's not a target");
-                next(state, ctx);
-                return { ok: true };
-            }
+            if (v === null || !open.includes(v)) return { error: "That tower isn't one of your targets." };
+            state.last = { s: seat, t: p.t, v, ok: true, n: ++state.seq };
             state.claimed[seat].push(v);
             note(state, seat, "claimed " + v + " with tower " + (p.t + 1) + "!", { good: true });
             if (state.claimed[seat].length >= TARGETS) {
