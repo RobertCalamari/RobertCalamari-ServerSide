@@ -22,6 +22,7 @@ const io = new Server(server, {
 require("./games/categoryClash")(io);
 require("./games/passwordChaos")(io);
 require("./games/duels")(io);
+require("./games/robbiesGame")(io);
 
 //--------------------------------------------------------------------------------------------------------------------------
 
