@@ -243,6 +243,6 @@ module.exports = {
         const w = a > b ? 0 : 1;
         const hands = " after " + state.hand + " hand" + (state.hand > 1 ? "s" : "") + ".";
         const text = Math.min(a, b) <= FLOOR && Math.max(a, b) < state.target ? "The other team sank to " + Math.min(a, b) + hands : "Partners win " + Math.max(a, b) + " to " + Math.min(a, b) + hands;
-        return { winner: null, places: [0, 1, 2, 3].map((s) => (team(s) === w ? 1 : 2)), text };
+        return { winner: null, teams: true, places: [0, 1, 2, 3].map((s) => (team(s) === w ? 1 : 2)), text };
     },
 };

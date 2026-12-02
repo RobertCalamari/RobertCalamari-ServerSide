@@ -1,4 +1,5 @@
-// 10x10 grids, cell = r * 10 + c. shots[s] = where seat s has fired on the other seat's grid.
+const { ranked, seats } = require("../rank");
+// 10x10 grids, cell = r * 10 + c. shots[s] = every shot fired at seat s's grid (with three or four, everyone sees them all).
 const N = 10;
 const FLEET = [
     { name: "Carrier", len: 5 },
@@ -53,13 +54,16 @@ function randomFleet(rng) {
 }
 
 function sunk(state, owner, k) {
-    const shots = state.shots[1 - owner];
+    const shots = state.shots[owner];
     return state.fleets[owner][k].cells.every((x) => shots[x] === "h");
 }
 
 function allSunk(state, owner) {
     return state.fleets[owner].every((s, k) => sunk(state, owner, k));
 }
+
+const n4 = (state) => seats(state.fleets.length);
+const afloat = (state) => n4(state).filter((s) => !allSunk(state, s));
 
 function pub(ship) {
     return { name: ship.name, len: ship.len, i: ship.i, v: ship.v, cells: ship.cells };
@@ -70,14 +74,15 @@ module.exports = {
     name: "Battleship",
     kind: "turn",
     quick: false,
-    players: [2, 2],
-    init({ rng }) {
+    players: [2, 4],
+    init({ rng, players = 2 }) {
         return {
             phase: "setup",
-            fleets: [randomFleet(rng), randomFleet(rng)],
-            ready: [false, false],
-            shots: [Array(N * N).fill(null), Array(N * N).fill(null)],
-            turn: rng() < 0.5 ? 0 : 1,
+            fleets: seats(players).map(() => randomFleet(rng)),
+            ready: seats(players).map(() => false),
+            shots: seats(players).map(() => Array(N * N).fill(null)),
+            outAt: seats(players).map(() => null),
+            turn: Math.floor(rng() * players),
             last: null,
             n: 0,
             winner: null,
@@ -85,13 +90,18 @@ module.exports = {
         };
     },
     view(state, seat) {
-        const them = 1 - seat;
         const over = state.winner !== null || state.resigned !== null;
-        const theirs = state.fleets[them].map((s, k) => {
-            const down = sunk(state, them, k);
+        const others = n4(state).filter((s) => s !== seat);
+        const them = others.find((s) => !allSunk(state, s)) ?? others[0];
+        const fleetOf = (who) => state.fleets[who].map((s, k) => {
+            const down = sunk(state, who, k);
             return down || over ? { ...pub(s), sunk: down } : { name: s.name, len: s.len, sunk: false };
         });
+        const theirs = fleetOf(them);
         return {
+            them,
+            rivals: others.map((s) => ({ seat: s, fleet: fleetOf(s), shots: state.shots[s], out: allSunk(state, s) })),
+            out: allSunk(state, seat),
             size: N,
             phase: state.phase,
             ready: state.ready,
@@ -99,16 +109,19 @@ module.exports = {
             myTurn: state.phase === "play" && state.turn === seat && !over,
             fleet: state.fleets[seat].map((s, k) => ({ ...pub(s), sunk: sunk(state, seat, k) })),
             theirFleet: theirs,
-            myShots: state.shots[seat],
-            theirShots: state.shots[them],
+            myShots: state.shots[them],
+            theirShots: state.shots[seat],
             last: state.last,
             n: state.n,
             over,
         };
     },
+    tv(state) {
+        return { headline: state.phase === "setup" ? "Placing fleets" : "Last fleet afloat wins", scores: n4(state).map((s) => state.fleets[s].filter((x, k) => !sunk(state, s, k)).length), status: n4(state).map((s) => (state.phase === "setup" ? (state.ready[s] ? "Ready" : "Placing") : allSunk(state, s) ? "Sunk" : s === state.turn ? "Firing" : "ships afloat")) };
+    },
     move(state, seat, p) {
         if (state.winner !== null || state.resigned !== null) return { error: "The game is over." };
-        if (p && p.resign === true) {
+        if (p && p.resign === true && state.fleets.length === 2) {
             state.resigned = seat;
             return { ok: true };
         }
@@ -118,29 +131,33 @@ module.exports = {
             if (!ships) return { error: "Ships can't overlap or hang off the board." };
             state.fleets[seat] = ships;
             state.ready[seat] = true;
-            if (state.ready[0] && state.ready[1]) state.phase = "play";
+            if (state.ready.every(Boolean)) state.phase = "play";
             return { ok: true };
         }
         if (state.turn !== seat) return { error: "It's not your turn." };
         const i = Number(p && p.i);
         if (!Number.isInteger(i) || i < 0 || i >= N * N) return { error: "Pick a square." };
-        const shots = state.shots[seat];
-        if (shots[i] !== null) return { error: "You already fired there." };
-        const them = 1 - seat;
+        const t = p.t === undefined ? afloat(state).find((s) => s !== seat) : Number(p.t);
+        if (!afloat(state).includes(t) || t === seat) return { error: "Pick a fleet that's still afloat." };
+        const shots = state.shots[t];
+        if (shots[i] !== null) return { error: state.fleets.length > 2 ? "Someone already fired there." : "You already fired there." };
+        const them = t;
         const k = state.fleets[them].findIndex((s) => s.cells.includes(i));
         shots[i] = k >= 0 ? "h" : "m";
         state.n++;
         const down = k >= 0 && sunk(state, them, k);
-        state.last = { seat, i, hit: k >= 0, sunk: down ? state.fleets[them][k].name : null, n: state.n };
-        if (down && allSunk(state, them)) state.winner = seat;
-        else state.turn = them;
+        state.last = { seat, t, i, hit: k >= 0, sunk: down ? state.fleets[them][k].name : null, n: state.n };
+        if (down && allSunk(state, them)) state.outAt[them] = state.n;
+        const up = afloat(state);
+        if (up.length < 2) state.winner = seat;
+        else do state.turn = (state.turn + 1) % state.fleets.length; while (!up.includes(state.turn));
         return { ok: true };
     },
     result(state) {
         if (state.resigned !== null) return { winner: 1 - state.resigned, text: "Resigned." };
         if (state.winner !== null) {
             const left = state.fleets[state.winner].filter((s, k) => !sunk(state, state.winner, k)).length;
-            return { winner: state.winner, text: "Fleet sunk! " + left + " ship" + (left === 1 ? "" : "s") + " left afloat." };
+            return { winner: state.winner, places: ranked(state.outAt.map((x) => (x === null ? 1e6 : x)), "high", "").places, text: "Fleet sunk! " + left + " ship" + (left === 1 ? "" : "s") + " left afloat." };
         }
         return null;
     },

@@ -347,6 +347,8 @@ io.on("connection", (socket) => {
                     Room.onCreate(dataRoom,data.roomtype,data.maxplayers);
                     createPlayerObj(socket.id,dataPlayername,dataRoom,data);
                     rlist[dataRoom].players[0].host = true;
+                    // a host who only runs the game and doesn't play it
+                    if(data.watch){ rlist[dataRoom].players[0].gameinfo.watch = true; }
                     rlist[dataRoom].roominfo.where = 'lobby';
                     // socket.emit('signInResponse',{success:true,room:dataRoom,roomtype:data.roomtype});  
                     updatePlayerClient(dataRoom, 'updatelobby', {datatype:'lobby'});
@@ -412,7 +414,7 @@ io.on("connection", (socket) => {
             }else{
                 let copyPlayersList = [];
                 for (let i = 0; i < rlist[data.room].currplayers; i++) {
-                    copyPlayersList.push(i);
+                    if(!rlist[data.room].players[i].gameinfo.watch){ copyPlayersList.push(i); }
                 }
                 let shuffledlist = shuffleArray(copyPlayersList);
                 if(shuffledlist.length%2 != 0){
@@ -694,7 +696,8 @@ io.on("connection", (socket) => {
         try{
             if(typeof rlist[data.room] === 'undefined'){
             }else{
-                if(rlist[data.room].currplayers < 4){
+                const playing = Object.keys(rlist[data.room].players).filter(i => !rlist[data.room].players[i].gameinfo.watch);
+                if(playing.length < 4){
                     socket.emit("startgameerrormessage", {msg:"You must have at least 4 players to play!"});
                 }else{
                     const copyList = [...data.allLocations];
@@ -715,7 +718,7 @@ io.on("connection", (socket) => {
                        });
 
                     let pickedLocation = randomLocations[Math.floor(Math.random() * randomLocations.length)];
-                    let pickedSpy = Math.floor(Math.random() * rlist[data.room].currplayers);
+                    let pickedSpy = playing[Math.floor(Math.random() * playing.length)];
                     let allNewRoles = [];
 
                     for(let i = 0; i < rlist[data.room].currplayers;i++){
@@ -729,7 +732,9 @@ io.on("connection", (socket) => {
                     allNewRoles = shuffleArray(allNewRoles);
 
                     for(let i in rlist[data.room].players){
-                        if(pickedSpy == i){
+                        if(rlist[data.room].players[i].gameinfo.watch){
+                            rlist[data.room].players[i].gameinfo.role = 'Host';
+                        }else if(pickedSpy == i){
                             rlist[data.room].players[i].gameinfo.role = 'Spy';
                         }else{
                             rlist[data.room].players[i].gameinfo.role = allNewRoles[i];

@@ -1,3 +1,4 @@
+const { ranked, seats } = require("../rank");
 const EMOJI = [
     "🐶", "🐱", "🦊", "🐼", "🐸", "🐵", "🦁", "🐯", "🐷", "🐙", "🦄", "🐝", "🦋", "🐢", "🦖", "🐳", "🦀", "🦉", "🐧", "🦩",
     "🍕", "🍔", "🌮", "🍩", "🍉", "🍓", "🍒", "🥑", "🌶️", "🧁", "🍿", "🚀", "🎸", "🎲", "⚽", "🏀", "🎈", "🌈", "⭐", "🔥",
@@ -42,8 +43,8 @@ module.exports = {
     name: "Memory Match",
     kind: "turn",
     quick: false,
-    players: [2, 2],
-    init({ rng, options }) {
+    players: [2, 6],
+    init({ rng, options, players = 2 }) {
         const deck = options && options.deck === "cards" ? "cards" : "pictures";
         const decks = { pictures: pictures(rng), cards: playingCards(rng) };
         return {
@@ -51,8 +52,8 @@ module.exports = {
             decks,
             matched: Array(PAIRS * 2).fill(null),
             up: [],
-            turn: rng() < 0.5 ? 0 : 1,
-            scores: [0, 0],
+            turn: Math.floor(rng() * players),
+            scores: seats(players).map(() => 0),
             started: false,
             waiting: false,
             flips: 0,
@@ -75,6 +76,9 @@ module.exports = {
             last: state.last,
             flips: state.flips,
         };
+    },
+    tv(state) {
+        return { headline: state.matched.filter((m) => m !== null).length / 2 + " of " + PAIRS + " pairs found", scores: state.scores, status: state.scores.map((x, s) => (s === state.turn ? "Flipping" : "")) };
     },
     move(state, seat, p, ctx) {
         if (p.deck !== undefined) {
@@ -109,14 +113,15 @@ module.exports = {
             if (state.flips !== flips || !state.waiting) return;
             state.up = [];
             state.waiting = false;
-            state.turn = 1 - seat;
+            state.turn = (seat + 1) % state.scores.length;
         });
         return { ok: true };
     },
     result(state) {
         if (state.matched.some((m) => m === null)) return null;
-        const [a, b] = state.scores;
-        if (a === b) return { winner: null, text: "Tied at " + a + " pairs each." };
-        return { winner: a > b ? 0 : 1, text: Math.max(a, b) + " pairs to " + Math.min(a, b) + "." };
+        const res = ranked(state.scores, "high", "");
+        const list = state.scores.slice().sort((a, b) => b - a);
+        res.text = res.winner === null ? "Tied at " + list[0] + " pairs each." : list.length === 2 ? list.join(" pairs to ") + "." : list[0] + " pairs. Next best " + list[1] + ".";
+        return res;
     },
 };

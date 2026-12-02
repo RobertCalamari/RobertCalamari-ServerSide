@@ -1,7 +1,7 @@
-// board[r * 7 + c], row 0 at the top
-const COLS = 7, ROWS = 6;
+// board[r * cols + c], row 0 at the top. The board grows with the players
+const SIZE = { 2: [7, 6], 3: [9, 7], 4: [10, 8] };
 
-function lineAt(b, i) {
+function lineAt(b, i, COLS, ROWS) {
     const s = b[i];
     if (s === null) return null;
     const r = Math.floor(i / COLS), c = i % COLS;
@@ -25,24 +25,29 @@ module.exports = {
     name: "Connect 4",
     kind: "turn",
     quick: true,
-    players: [2, 2],
-    init({ rng }) {
-        return { board: Array(COLS * ROWS).fill(null), turn: rng() < 0.5 ? 0 : 1, line: null, winner: null, last: null, n: 0, resigned: null };
+    players: [2, 4],
+    init({ rng, players = 2 }) {
+        const [cols, rows] = SIZE[players];
+        return { cols, rows, players, board: Array(cols * rows).fill(null), turn: Math.floor(rng() * players), line: null, winner: null, last: null, n: 0, resigned: null };
     },
     view(state, seat) {
         return {
             board: state.board,
-            cols: COLS,
-            rows: ROWS,
+            cols: state.cols,
+            rows: state.rows,
             turn: state.turn,
             myTurn: state.turn === seat && state.winner === null && state.resigned === null,
             line: state.line,
             last: state.last,
         };
     },
+    tv(state) {
+        return { headline: "First to four in a row", status: Array.from({ length: state.players }, (_, s) => (s === state.turn && state.winner === null ? "Dropping" : "")) };
+    },
     move(state, seat, p) {
+        const COLS = state.cols, ROWS = state.rows;
         if (state.winner !== null || state.resigned !== null) return { error: "The game is over." };
-        if (p && p.resign === true) {
+        if (p && p.resign === true && state.players === 2) {
             state.resigned = seat;
             return { ok: true };
         }
@@ -61,11 +66,11 @@ module.exports = {
         state.board[i] = seat;
         state.n++;
         state.last = { col, row, i, seat, n: state.n };
-        const line = lineAt(state.board, i);
+        const line = lineAt(state.board, i, COLS, ROWS);
         if (line) {
             state.line = line;
             state.winner = seat;
-        } else state.turn = 1 - seat;
+        } else state.turn = (seat + 1) % state.players;
         return { ok: true };
     },
     result(state) {

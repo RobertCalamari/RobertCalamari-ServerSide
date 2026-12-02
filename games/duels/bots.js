@@ -677,7 +677,8 @@ function hedgeBot(v, k) {
     if (!v.myTurn) return null;
     const g = G("hedgerun");
     const me = k.seat;
-    const them = 1 - me;
+    // the rival closest to home
+    const them = range(v.pos.length).filter((s) => s !== me).sort((a, b) => v.dist[a] - v.dist[b])[0];
     const wait = think(k, [1200, 2600], [900, 1800]);
     const d = g.distances(v.walls, v.goal[me]);
     const step = v.moves.slice().sort((a, b) => d[a[0]][a[1]] - d[b[0]][b[1]])[0];
@@ -699,7 +700,7 @@ function hedgeBot(v, k) {
 }
 
 function cycleBot(v, k) {
-    if (v.phase !== "play" && v.phase !== "count") return null;
+    if ((v.phase !== "play" && v.phase !== "count") || v.crashed[k.seat]) return null;
     if (k.mem.tick === v.tick && k.mem.round === v.round) return null;
     k.mem.tick = v.tick;
     k.mem.round = v.round;
@@ -790,8 +791,8 @@ function hockeyBot(v, k) {
     if (v.phase !== "play") return null;
     const [W, H, , MR, PR] = v.dims;
     const [px, py, vx, vy] = v.puck;
-    const s = k.seat;
-    const homeY = s === 0 ? H - 44 : 44;
+    const s = k.seat % 2;
+    const homeY = s === 0 ? H - (k.seat > 1 ? 92 : 44) : k.seat > 1 ? 92 : 44;
     const mineHalf = s === 0 ? py > H / 2 - PR : py < H / 2 + PR;
     const toward = s === 0 ? vy > 30 : vy < -30;
     const goalY = s === 0 ? 0 : H;
@@ -802,7 +803,7 @@ function hockeyBot(v, k) {
         const ax = W / 2 - px + (k.rng() - 0.5) * 50, ay = goalY - py;
         const m = Math.hypot(ax, ay) || 1;
         const behind = { x: px - (ax / m) * (MR + PR + 4), y: py - (ay / m) * (MR + PR + 4) };
-        const [mx, my] = v.mallets[s];
+        const [mx, my] = v.mallets[k.seat];
         const lined = Math.hypot(mx - behind.x, my - behind.y) < 10;
         tx = lined ? px + (ax / m) * 40 : behind.x;
         ty = lined ? py + (ay / m) * 40 : behind.y;
@@ -834,11 +835,11 @@ function penguinBot(v, k) {
             return { id: p.id, a: Math.atan2(t.y - p.y, t.x - p.x) + r(k, -0.15, 0.15), p: r(k, 0.55, 1) };
         });
     const guess = () => {
-        const a = { [k.seat]: {}, [1 - k.seat]: {} };
+        const a = range(k.n).map(() => ({}));
         theirs.forEach((p) => {
             if (k.rng() < 0.3) return;
             const t = pick(k, mine);
-            a[1 - k.seat][p.id] = { a: Math.atan2(t.y - p.y, t.x - p.x) + r(k, -0.3, 0.3), p: r(k, 0.4, 1) };
+            a[p.owner][p.id] = { a: Math.atan2(t.y - p.y, t.x - p.x) + r(k, -0.3, 0.3), p: r(k, 0.4, 1) };
         });
         return a;
     };
@@ -851,8 +852,7 @@ function penguinBot(v, k) {
             const p = plan();
             let val = 0;
             for (const f of futures) {
-                const aims = { 0: {}, 1: {} };
-                Object.assign(aims[1 - k.seat], f[1 - k.seat]);
+                const aims = f.map((x, s) => (s === k.seat ? {} : x));
                 p.forEach((x) => x && (aims[k.seat][x.id] = { a: x.a, p: x.p }));
                 const { bodies } = g.simulate(v.penguins, aims, v.radius);
                 bodies.forEach((b, i) => !b.out || v.penguins[i].out || (val += v.penguins[i].owner === k.seat ? -1.2 : 1));
@@ -871,7 +871,7 @@ function knifeBot(v, k) {
     if (k.now() < (k.mem.next || 0)) return null;
     const g = G("knifethrow");
     const TAU = Math.PI * 2;
-    const side = k.seat === 0 ? Math.PI / 2 : -Math.PI / 2;
+    const side = Math.PI / 2 + (k.seat * TAU) / k.n;
     const jitter = k.level === "hard" ? 15 : 45;
     const at = k.now() - r(k, 0, jitter);
     const rot = g.angle(v.log, (at + v.flight - v.logStartAt) / 1000);
@@ -1539,12 +1539,12 @@ const BOTS = {
     pricetag: pricetagBot,
     pokerpick: pokerpickBot,
     digittarget: digittargetBot,
-    tictactoe: (v, k) => search(G("tictactoe"), k, (st) => range(9).filter((i) => st.board[i] === null).map((cell) => ({ cell }))),
-    connect4: (v, k) => search(G("connect4"), k, () => range(7).map((col) => ({ col })), { budget: 300 }),
+    tictactoe: (v, k) => search(G("tictactoe"), k, (st) => range(st.board.length).filter((i) => st.board[i] === null).map((cell) => ({ cell }))),
+    connect4: (v, k) => search(G("connect4"), k, (st) => range(st.cols).map((col) => ({ col })), { budget: 300 }),
     reversi: (v, k) => search(G("reversi"), k, (st) => range(64).filter((i) => st.board[i] === null).map((i) => ({ i })), { budget: 300, cap: 70 }),
     dotsboxes: (v, k) => search(G("dotsboxes"), k, (st) => [
-        ...st.h.map((x, i) => (x === null ? { t: "h", r: Math.floor(i / 5), c: i % 5 } : null)),
-        ...st.v.map((x, i) => (x === null ? { t: "v", r: Math.floor(i / 6), c: i % 6 } : null)),
+        ...st.h.map((x, i) => (x === null ? { t: "h", r: Math.floor(i / st.size), c: i % st.size } : null)),
+        ...st.v.map((x, i) => (x === null ? { t: "v", r: Math.floor(i / (st.size + 1)), c: i % (st.size + 1) } : null)),
     ].filter(Boolean), { budget: 260, cap: 70 }),
     mancala: (v, k) => search(G("mancala"), k, () => range(6).map((pit) => ({ pit }))),
     ultimatettt: (v, k) => search(G("ultimatettt"), k, (st) => {

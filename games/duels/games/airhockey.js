@@ -1,5 +1,6 @@
 // Air Hockey: the server runs the puck at ~30 ticks/s; each player drags a mallet around their own half.
-// Seat 0 defends the bottom goal, seat 1 the top (their client flips the table). First to 5, or most at 90s;
+// Seat 0 defends the bottom goal, seat 1 the top (their client flips the table). With three or four it's teams: even
+// seats at the bottom, odd at the top, two mallets a side. First to 5, or most at 90s;
 // tied at the buzzer = next goal wins (up to 30s more).
 const W = 200;
 const H = 320;
@@ -19,10 +20,11 @@ const MALLET_HIT_V = 950; // mallet speed counted in a hit
 const FRICTION = 0.996; // per tick
 const WALL_E = 0.9;
 const HIT_E = 0.85;
-const HOME = [
-    { x: W / 2, y: H - 44 },
-    { x: W / 2, y: 44 },
-];
+const sideOf = (seat) => seat % 2;
+const homeFor = (n) => Array.from({ length: n }, (_, s) => {
+    const pair = n > 2 + sideOf(s);
+    return { x: pair ? (s < 2 ? W / 3 : (W * 2) / 3) : W / 2, y: sideOf(s) === 0 ? H - 44 : 44 };
+});
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -31,7 +33,7 @@ const inMouth = (x) => Math.abs(x - W / 2) < GOAL / 2 - PR * 0.3;
 function clampMallet(seat, x, y) {
     return {
         x: clamp(x, MR, W - MR),
-        y: seat === 0 ? clamp(y, H / 2 + MR, H - MR) : clamp(y, MR, H / 2 - MR),
+        y: sideOf(seat) === 0 ? clamp(y, H / 2 + MR, H - MR) : clamp(y, MR, H / 2 - MR),
     };
 }
 
@@ -78,7 +80,7 @@ function step(state, ctx, dt, now) {
     for (let k = 1; k <= SUBSTEPS && scorer === null; k++) {
         p.x += p.vx * h;
         p.y += p.vy * h;
-        for (const s of [0, 1]) {
+        for (let s = 0; s < to.length; s++) {
             const mx = from[s].x + (to[s].x - from[s].x) * (k / SUBSTEPS);
             const my = from[s].y + (to[s].y - from[s].y) * (k / SUBSTEPS);
             let dx = p.x - mx;
@@ -87,7 +89,7 @@ function step(state, ctx, dt, now) {
             if (d >= MR + PR) continue;
             if (d < 0.001) {
                 dx = 0;
-                dy = s === 0 ? -1 : 1;
+                dy = sideOf(s) === 0 ? -1 : 1;
                 d = 1;
             }
             const nx = dx / d;
@@ -173,8 +175,8 @@ module.exports = {
     name: "Air Hockey",
     kind: "live",
     quick: true,
-    players: [2, 2],
-    init({ ctx }) {
+    players: [2, 4],
+    init({ ctx, players = 2 }) {
         const now = ctx.now();
         const state = {
             phase: "count",
@@ -184,9 +186,9 @@ module.exports = {
             nextAt: null,
             ot: false,
             score: [0, 0],
-            mallets: HOME.map((m) => ({ ...m })),
-            prev: HOME.map((m) => ({ ...m })),
-            lastMove: [now, now],
+            mallets: homeFor(players),
+            prev: homeFor(players),
+            lastMove: new Array(players).fill(now),
             puck: null,
             tickAt: now,
             hits: 0,
@@ -218,6 +220,9 @@ module.exports = {
             lastGoal: state.lastGoal,
         };
     },
+    tv(state) {
+        return { headline: state.score[0] + " - " + state.score[1], sub: state.ot ? "Next goal wins" : "First to " + WIN, endAt: state.phase === "count" ? null : state.endAt, scores: state.mallets.map((m, s) => state.score[sideOf(s)]), status: state.mallets.map((m, s) => (state.mallets.length > 2 ? "Team " + (sideOf(s) + 1) : "")) };
+    },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || typeof p.x !== "number" || typeof p.y !== "number" || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return { error: "Bad position." };
         if (state.phase === "done") return { ok: true };
@@ -236,11 +241,12 @@ module.exports = {
     result(state) {
         if (state.phase !== "done") return null;
         const [a, b] = state.score;
-        if (a === b) return { winner: null, text: "Tied " + a + "-" + b + " after overtime" };
+        const n = state.mallets.length;
+        if (a === b) return { winner: null, places: new Array(n).fill(1), text: "Tied " + a + "-" + b + " after overtime" };
         const w = a > b ? 0 : 1;
         const s = state.score[w] + "-" + state.score[1 - w];
-        if (state.ot) return { winner: w, text: "Golden goal in overtime, " + s };
-        if (state.score[w] >= WIN) return { winner: w, text: "First to " + WIN + ", " + s };
-        return { winner: w, text: "Ahead " + s + " at the buzzer" };
+        const text = state.ot ? "Golden goal in overtime, " + s : state.score[w] >= WIN ? "First to " + WIN + ", " + s : "Ahead " + s + " at the buzzer";
+        if (n === 2) return { winner: w, text };
+        return { winner: null, teams: true, places: state.mallets.map((m, k) => (sideOf(k) === w ? 1 : 2)), text };
     },
 };

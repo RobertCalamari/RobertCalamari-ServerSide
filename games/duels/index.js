@@ -24,6 +24,11 @@ const AVATARS = 24;
 const REACTS = ["🎉", "😂", "🔥", "😱", "👏", "🍻", "💀", "❤️"];
 const { BOTS } = require("./bots");
 const BOT_NAMES = ["Botsworth", "Chip", "Sprocket", "Pixel", "Gizmo", "Widget", "Bolt", "Ziggy", "Nova", "Rusty", "Byte", "Cog", "Dynamo", "Echo", "Flux"];
+// what a host who isn't playing can still do inside a game
+const HOST_MOVES = {
+    cardshop: ["next"], casino: ["begin", "skip", "unpause"], digittarget: ["skip"], slidepuzzle: ["skip"], wordladder: ["skip"], shapeshift: ["skip"],
+    wordmine: ["end"], groupmind: ["next", "hurry"], pricetag: ["hurry"], telesketch: ["next", "hurry"], drinkdrown: ["begin", "finish", "undo", "done", "win"],
+};
 const isBot = (s) => !!(s && s.bot);
 const HOST_GRACE_MS = 15000;
 const graceOf = (room) => (room.trip ? 120000 : HOST_GRACE_MS);
@@ -66,8 +71,8 @@ function newRoom(code, group) {
     };
 }
 
-// room seats that would play if a game started now (bots sit out games they can't play)
-const active = (room, game) => (room.group ? room.seats.map((s, i) => (s && s.connected && (!isBot(s) || !game || BOTS[game]) ? i : -1)).filter((i) => i >= 0) : [0, 1]);
+// room seats that would play if a game started now (not a host who's only hosting; bots sit out games they can't play)
+const active = (room, game) => (room.group ? room.seats.map((s, i) => (s && s.connected && !s.watch && (!isBot(s) || !game || BOTS[game]) ? i : -1)).filter((i) => i >= 0) : [0, 1]);
 
 module.exports = function attachDuels(io) {
     const nsp = io.of("/duels");
@@ -155,7 +160,7 @@ module.exports = function attachDuels(io) {
                 }
             }
         }
-        const players = room.seats.map((s, i) => (s ? { name: s.name, connected: s.connected, avatar: Number.isInteger(s.avatar) ? s.avatar : i % AVATARS, bot: s.bot ? s.bot.level : undefined } : null));
+        const players = room.seats.map((s, i) => (s ? { name: s.name, connected: s.connected, avatar: Number.isInteger(s.avatar) ? s.avatar : i % AVATARS, bot: s.bot ? s.bot.level : undefined, watch: s.watch || undefined } : null));
         const tvs = room.tvs.filter((t) => t.connected).length;
         if (lite) return { lite: true, code: room.code, seat, players, host: room.host, tvs, match, trip: room.trip, serverNow: Date.now(), notice: null };
         return {
@@ -202,14 +207,17 @@ module.exports = function attachDuels(io) {
             m.players.forEach((s, i) => (places[s] = pl[i]));
         }
         m.result = { winner: w, places, text: String(result.text || "").slice(0, 140) };
+        // a whole team in first place all win it
+        const champs = w !== null ? [w] : result.teams && places && m.players.some((s) => places[s] > 1) ? m.players.filter((s) => places[s] === 1) : [];
+        if (champs.length > 1) m.result.team = champs;
         if (n === 1 && Number.isFinite(result.score)) m.result.score = result.score;
-        if (w === null) room.stats.draws++;
-        else room.stats.wins[w]++;
+        if (!champs.length) room.stats.draws++;
+        champs.forEach((s) => room.stats.wins[s]++);
         room.stats.played.push({ game: m.game, winner: w });
         if (room.stats.played.length > 100) room.stats.played.shift();
         const gt = room.gauntlet;
         if (gt && !gt.done && gt.list[gt.index] === m.game) {
-            if (w !== null) gt.score[w]++;
+            champs.forEach((s) => gt.score[s]++);
             const left = gt.rounds - gt.index - 1;
             const sorted = gt.score.slice().sort((a, b) => b - a);
             const clinched = room.group ? sorted[0] > (sorted[1] || 0) + left : sorted[0] >= Math.floor(gt.rounds / 2) + 1;
@@ -304,7 +312,7 @@ module.exports = function attachDuels(io) {
         const ready = (min = 2) => (room.group ? active(room).length >= min : !!(room.seats[0] && room.seats[1]));
 
         function sit(r, s, name, key) {
-            r.seats[s] = { key: key || makeKey(), name, socketId: socket.id, connected: true };
+            r.seats[s] = { ...(r.seats[s] || {}), key: key || makeKey(), name, socketId: socket.id, connected: true };
             room = r;
             seat = s;
             socket.join(r.code);
@@ -314,12 +322,14 @@ module.exports = function attachDuels(io) {
 
         socket.on("duel:create", safe((data, ack) => {
             if (typeof ack !== "function") return;
-            const name = cleanName(data && data.name, 16);
+            const hosting = !!(data && data.group && data.hosting);
+            const name = cleanName(data && data.name, 16) || (hosting ? "Host" : "");
             if (!name) return ack({ ok: false, error: "Enter your name." });
             const r = newRoom(makeCode(new Set(rooms.keys())), !!(data && data.group));
             rooms.set(r.code, r);
             if (r.group) r.stats.wins.push(0);
             const key = sit(r, 0, name);
+            if (hosting) r.seats[0].watch = true;
             console.log("[DUELS] " + (r.group ? "group" : "duel") + " room created " + r.code);
             ack({ ok: true, code: r.code, key, seat: 0 });
             broadcast(r);
@@ -436,6 +446,16 @@ module.exports = function attachDuels(io) {
             broadcast(room);
         }));
 
+        // the host can sit out of the games and just run them, and join in again later
+        socket.on("duel:hosting", safe((data) => {
+            if (!mine() || !room.group || (room.match && !room.match.result)) return;
+            const on = !!(data && data.on);
+            if (on && room.host !== seat) return;
+            room.seats[seat].watch = on;
+            touch();
+            broadcast(room);
+        }));
+
         // a quick emoji from the lobby; everyone in the room (and the TV) sees it float up
         let lastReact = 0;
         socket.on("duel:react", safe((data) => {
@@ -529,10 +549,10 @@ module.exports = function attachDuels(io) {
         socket.on("duel:menu", safe(() => {
             if (!mine() || !room.match) return;
             const running = !room.match.result;
-            // in a group, a player in the game can quit it (that ends it for everyone); the host closes the results
-            if (room.group && (running ? !room.match.players.includes(seat) : room.host !== seat)) return;
+            // in a group, the host or a player in the game can end it for everyone; the host closes the results
+            if (room.group && room.host !== seat && !(running && room.match.players.includes(seat))) return;
             // leaving mid-game just cancels it; nobody's record changes
-            room.notice = running ? { text: room.seats[seat].name + " left the game.", at: Date.now(), seat } : null;
+            room.notice = running ? { text: room.seats[seat].name + (room.match.players.includes(seat) ? " left the game." : " ended the game."), at: Date.now(), seat } : null;
             clearTimers(room);
             room.match = null;
             room.gauntlet = null;
@@ -565,11 +585,12 @@ module.exports = function attachDuels(io) {
             if (JSON.stringify(data || {}).length > 4000) return reply({ ok: false });
             const m = room.match;
             const me = m.players.indexOf(seat);
-            if (me < 0) return reply({ ok: false, error: "You're watching this one." });
+            const steer = me < 0 && room.group && room.host === seat && (HOST_MOVES[m.game] || []).includes(data && data.act);
+            if (me < 0 && !steer) return reply({ ok: false, error: "You're watching this one." });
             const g = GAMES[m.game];
             let res;
             try {
-                res = g.move(m.state, me, data || {}, { ...ctxFor(room, m.no), host: picker() }) || { ok: true };
+                res = g.move(m.state, steer ? 0 : me, data || {}, { ...ctxFor(room, m.no), host: picker() }) || { ok: true };
             } catch (e) {
                 console.log("[DUELS move error]", m.game, e);
                 res = { error: "That move didn't work." };

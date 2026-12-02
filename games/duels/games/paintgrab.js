@@ -1,8 +1,7 @@
 // Paint Grab: one shared grid. Drag to paint tiles your color; you can paint over theirs, but a freshly
 // painted tile is locked for a moment. Painting is rate limited. Most tiles after 25s wins.
-const COLS = 6;
-const ROWS = 8;
-const TILES = COLS * ROWS;
+const { ranked, seats } = require("../rank");
+const gridFor = (n) => (n > 3 ? [8, 10] : [6, 8]); // columns, rows
 const START_MS = 3000;
 const PLAY_MS = 25000;
 const GRACE = 200; // last batch may arrive a bit after the buzzer
@@ -22,20 +21,24 @@ module.exports = {
     name: "Paint Grab",
     kind: "live",
     quick: true,
-    players: [2, 2],
-    init({ ctx }) {
+    players: [2, 6],
+    init({ ctx, players = 2 }) {
+        const [cols, rows] = gridFor(players);
+        const TILES = cols * rows;
         const now = ctx.now();
         const startAt = now + START_MS;
         const endAt = startAt + PLAY_MS;
         const state = {
             phase: "play",
+            cols,
+            rows,
             startAt,
             endAt,
             owner: new Array(TILES).fill(-1),
             lockUntil: new Array(TILES).fill(0),
-            counts: [0, 0],
-            painted: [0, 0],
-            bucket: [{ tokens: BURST, at: startAt }, { tokens: BURST, at: startAt }],
+            counts: seats(players).map(() => 0),
+            painted: seats(players).map(() => 0),
+            bucket: seats(players).map(() => ({ tokens: BURST, at: startAt })),
         };
         ctx.later(endAt - now + GRACE, () => {
             state.phase = "done";
@@ -45,8 +48,8 @@ module.exports = {
     view(state) {
         return {
             phase: state.phase,
-            cols: COLS,
-            rows: ROWS,
+            cols: state.cols,
+            rows: state.rows,
             startAt: state.startAt,
             endAt: state.endAt,
             owner: state.owner,
@@ -58,10 +61,13 @@ module.exports = {
             burst: BURST,
         };
     },
+    tv(state) {
+        return { headline: "Most tiles wins", endAt: state.endAt, scores: state.counts };
+    },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || !Array.isArray(p.tiles)) return { error: "Bad paint." };
         if (p.tiles.length > MAX_BATCH) return { error: "Too many tiles." };
-        if (!p.tiles.every((i) => Number.isInteger(i) && i >= 0 && i < TILES)) return { error: "Bad paint." };
+        if (!p.tiles.every((i) => Number.isInteger(i) && i >= 0 && i < state.owner.length)) return { error: "Bad paint." };
         const now = ctx.now();
         if (state.phase !== "play" || now >= state.endAt + GRACE) return { ok: true };
         if (now < state.startAt) return { error: "Not yet!" };
@@ -86,9 +92,9 @@ module.exports = {
     },
     result(state) {
         if (state.phase !== "done") return null;
-        const [a, b] = state.counts;
-        if (a === b) return { winner: null, text: "Tied at " + a + " tiles." };
-        const w = a > b ? 0 : 1;
-        return { winner: w, text: state.counts[w] + " tiles to " + state.counts[1 - w] };
+        const res = ranked(state.counts, "high", "");
+        const list = state.counts.slice().sort((a, b) => b - a);
+        res.text = res.winner === null ? "Tied at " + list[0] + " tiles." : list.length === 2 ? list.join(" tiles to ") : list[0] + " tiles. Next best " + list[1];
+        return res;
     },
 };

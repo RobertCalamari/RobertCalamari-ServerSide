@@ -1,8 +1,9 @@
-// Both players throw at the SAME spinning log from opposite sides: seat 0 from below, seat 1 from above.
+const { ranked, seats } = require("../rank");
+// Everyone throws at the SAME spinning log from their own spot, evenly spaced round it: seat 0 from below.
 // Its angle is a pure function of time, so phones draw the same rotation and the server judges each throw at the moment it lands.
-// Knife angles are log-relative (canvas convention, y down): seat 0 lands at PI/2 - rot, seat 1 at -PI/2 - rot.
+// Knife angles are log-relative (canvas convention, y down): a knife lands at sideOf(seat) - rot.
 const LOGS = 5;
-const GAP = 0.2; // radians: closer than this to another knife = bounce off
+const gapFor = (n) => (n > 3 ? 0.17 : 0.2); // radians: closer than this to another knife = bounce off
 const FLIGHT = 110; // ms from tap to impact
 const LATE = 400; // how far back a throwAt may be
 const MIN_GAP_MS = 180; // per player between throws
@@ -14,7 +15,7 @@ const QUOTAS = [10, 12, 14, 14, 16];
 const OBSTACLES = [0, 1, 2, 3, 4];
 const PATTERNS = ["steady", "wobble", "reverse", "surge"];
 const TAU = Math.PI * 2;
-const SIDE = [Math.PI / 2, -Math.PI / 2]; // where each seat's knife meets the log
+const sideOf = (seat, n) => Math.PI / 2 + (seat * TAU) / n; // where each seat's knife meets the log
 
 // rotation (radians) t seconds after the log starts; same formula on the client
 function angle(log, t) {
@@ -36,7 +37,7 @@ function gapOf(a, b) {
     return Math.min(d, TAU - d);
 }
 
-function makeLogs(rng) {
+function makeLogs(rng, n) {
     const logs = [];
     for (let i = 0; i < LOGS; i++) {
         const obstacles = [];
@@ -50,7 +51,7 @@ function makeLogs(rng) {
             speed: Math.round((1.7 + i * 0.35 + rng() * 0.3) * 100) / 100,
             dir: rng() < 0.5 ? 1 : -1,
             period: Math.round((1.8 + rng() * 1.4) * 100) / 100,
-            quota: QUOTAS[i],
+            quota: Math.min(20, QUOTAS[i] + (n - 2) * 2),
             obstacles,
         });
     }
@@ -64,8 +65,8 @@ function startLog(state, ctx, i, startAt) {
     state.logEndsAt = startAt + LOG_MS;
     state.nextAt = null;
     state.endReason = null;
-    state.out = [false, false];
-    state.logScores = [0, 0];
+    state.out = state.scores.map(() => false);
+    state.logScores = state.scores.map(() => 0);
     state.stuck = state.logs[i].obstacles.map((a) => ({ id: state.nextId++, a, owner: null }));
     ctx.later(state.logEndsAt - ctx.now() + 50, () => {
         if (state.logIndex === i && state.phase === "play") endLog(state, ctx, "time");
@@ -91,11 +92,11 @@ module.exports = {
     name: "Knife Throw",
     kind: "live",
     quick: true,
-    players: [2, 2],
+    players: [2, 6],
     angle,
-    init({ rng, ctx }) {
+    init({ rng, ctx, players = 2 }) {
         const state = {
-            logs: makeLogs(rng),
+            logs: makeLogs(rng, players),
             logIndex: 0,
             phase: "play",
             logStartAt: 0,
@@ -103,10 +104,10 @@ module.exports = {
             nextAt: null,
             endReason: null,
             stuck: [],
-            scores: [0, 0],
-            logScores: [0, 0],
-            out: [false, false],
-            lastThrow: [-1e15, -1e15],
+            scores: seats(players).map(() => 0),
+            logScores: [],
+            out: [],
+            lastThrow: seats(players).map(() => -1e15),
             events: [],
             nextId: 1,
         };
@@ -131,7 +132,7 @@ module.exports = {
             logScores: state.logScores,
             out: state.out,
             events: state.events,
-            gap: GAP,
+            gap: gapFor(state.scores.length),
             flight: FLIGHT,
             hitCost: HIT_COST,
         };
@@ -141,10 +142,10 @@ module.exports = {
         const placed = state.stuck.filter((k) => k.owner !== null).length;
         return {
             headline: "Log " + (state.logIndex + 1) + "/" + state.logs.length + " · " + placed + "/" + log.quota + " knives",
-            sub: "One throws from below, one from above",
+            sub: state.scores.length === 2 ? "One throws from below, one from above" : "Everyone throws from their own side",
             endAt: state.phase === "play" ? state.logEndsAt : null,
             scores: state.scores,
-            status: [0, 1].map((s) => (state.phase === "play" && state.out[s] ? "OUT" : (s === 0 ? "from below" : "from above"))),
+            status: state.out.map((x, s) => (state.phase === "play" && x ? "OUT" : state.out.length === 2 ? (s === 0 ? "from below" : "from above") : "")),
         };
     },
     move(state, seat, p, ctx) {
@@ -161,8 +162,8 @@ module.exports = {
         state.lastThrow[seat] = at;
         const log = state.logs[state.logIndex];
         const rot = angle(log, (at + FLIGHT - state.logStartAt) / 1000);
-        const a = Math.round(norm(SIDE[seat] - rot) * 10000) / 10000;
-        const hit = state.stuck.some((k) => gapOf(k.a, a) < GAP);
+        const a = Math.round(norm(sideOf(seat, state.scores.length) - rot) * 10000) / 10000;
+        const hit = state.stuck.some((k) => gapOf(k.a, a) < gapFor(state.scores.length));
         const id = state.nextId++;
         const n = Number.isInteger(p.n) ? p.n : null;
         if (hit) {
@@ -178,13 +179,14 @@ module.exports = {
         if (state.events.length > 10) state.events.shift();
         const placed = state.stuck.filter((k) => k.owner !== null).length;
         if (placed >= log.quota) endLog(state, ctx, "cleared");
-        else if (state.out[0] && state.out[1]) endLog(state, ctx, "out");
+        else if (state.out.every(Boolean)) endLog(state, ctx, "out");
         return { ok: true };
     },
     result(state) {
         if (state.phase !== "done") return null;
-        const [a, b] = state.scores;
-        if (a === b) return { winner: null, text: "Tied at " + a + " knives." };
-        return { winner: a > b ? 0 : 1, text: Math.max(a, b) + " to " + Math.min(a, b) + " after " + state.logs.length + " logs" };
+        const res = ranked(state.scores, "high", "");
+        const list = state.scores.slice().sort((a, b) => b - a);
+        res.text = res.winner === null ? "Tied at " + list[0] + " knives." : list.join(" to ") + " after " + state.logs.length + " logs";
+        return res;
     },
 };

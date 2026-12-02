@@ -1,13 +1,16 @@
 // Hedge Run: race your gardener across a 9x9 lawn while planting hedges to slow the other one down.
-// Cells [r, c], row 0 at the top. Seat 0 starts at the bottom and heads for row 0; seat 1 the reverse.
+const { ranked, seats } = require("../rank");
+// Cells [r, c], row 0 at the top. Seat 0 starts at the bottom and heads for row 0; seat 1 the reverse. Seats 2 and 3
+// cross from side to side. A goal is a row, or 100 + a column.
 // A hedge sits on a groove crossing {o, r, c} (r, c 0-7): "h" runs between rows r and r+1 over columns c and c+1,
 // "v" runs between columns c and c+1 over rows r and r+1.
 const N = 9;
-const HEDGES = 10;
+const HEDGES = { 2: 10, 3: 7, 4: 5 }; // each
 const TURN_MS = 45000;
 const MAX_TURNS = 400;
-const START = [[8, 4], [0, 4]];
-const GOAL = [0, 8];
+const START = [[8, 4], [0, 4], [4, 0], [4, 8]];
+const GOAL = [0, 8, 108, 100];
+const reaches = (goal, r, c) => (goal >= 100 ? c === goal - 100 : r === goal);
 const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
 const on = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
@@ -29,9 +32,10 @@ function blocked(walls, r, c, dr, dc) {
 function distances(walls, goal) {
     const d = Array.from({ length: N }, () => Array(N).fill(Infinity));
     const q = [];
-    for (let c = 0; c < N; c++) {
-        d[goal][c] = 0;
-        q.push([goal, c]);
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+        if (!reaches(goal, r, c)) continue;
+        d[r][c] = 0;
+        q.push([r, c]);
     }
     for (let i = 0; i < q.length; i++) {
         const [r, c] = q[i];
@@ -86,7 +90,7 @@ function wallProblem(state, seat, o, r, c) {
 }
 
 function nextTurn(state, ctx) {
-    state.turn = 1 - state.turn;
+    state.turn = (state.turn + 1) % state.pos.length;
     state.turns++;
     armTimer(state, ctx);
 }
@@ -107,7 +111,7 @@ function doStep(state, seat, to, auto) {
     state.pos[seat] = to;
     state.steps[seat]++;
     state.last = { seat, kind: "move", from, to, auto: !!auto, n: state.turns };
-    if (to[0] === GOAL[seat]) state.winner = seat;
+    if (reaches(GOAL[seat], to[0], to[1])) state.winner = seat;
 }
 
 // out of time: one step along the shortest way home
@@ -127,15 +131,15 @@ module.exports = {
     name: "Hedge Run",
     kind: "turn",
     quick: false,
-    players: [2, 2],
+    players: [2, 4],
     options: { timer: [true, false] },
-    init({ rng, ctx, options }) {
+    init({ rng, ctx, options, players = 2 }) {
         const state = {
-            pos: START.map((p) => p.slice()),
+            pos: START.slice(0, players).map((p) => p.slice()),
             walls: [],
-            left: [HEDGES, HEDGES],
-            steps: [0, 0],
-            turn: rng() < 0.5 ? 0 : 1,
+            left: seats(players).map(() => HEDGES[players]),
+            steps: seats(players).map(() => 0),
+            turn: Math.floor(rng() * players),
             turns: 0,
             turnId: 0,
             turnEndsAt: null,
@@ -157,7 +161,7 @@ module.exports = {
         return {
             size: N,
             pos: state.pos,
-            goal: GOAL,
+            goal: GOAL.slice(0, state.pos.length),
             walls: state.walls,
             left: state.left,
             turn: state.turn,
@@ -169,7 +173,7 @@ module.exports = {
     },
     move(state, seat, p, ctx) {
         if (state.winner !== null || state.resigned !== null) return { error: "The game is over." };
-        if (p && p.resign === true) {
+        if (p && p.resign === true && state.pos.length === 2) {
             state.resigned = seat;
             return { ok: true };
         }
@@ -193,7 +197,8 @@ module.exports = {
         if (state.resigned !== null) return { winner: 1 - state.resigned, text: "Resigned." };
         if (state.winner !== null) {
             const s = state.winner;
-            return { winner: s, text: "Made it across in " + state.steps[s] + " steps with " + state.left[s] + " hedge" + (state.left[s] === 1 ? "" : "s") + " to spare." };
+            const pl = ranked(state.pos.map((p, i) => distances(state.walls, GOAL[i])[p[0]][p[1]]), "low", "").places;
+            return { winner: s, places: pl, text: "Made it across in " + state.steps[s] + " steps with " + state.left[s] + " hedge" + (state.left[s] === 1 ? "" : "s") + " to spare." };
         }
         if (state.turns >= MAX_TURNS) return { winner: null, text: "Nobody got through in " + MAX_TURNS + " turns." };
         return null;

@@ -1,3 +1,4 @@
+const { ranked, seats } = require("../rank");
 const SUITS = ["S", "H", "D", "C"];
 const MEMORIZE_MS = 10000;
 const PICK_MS = 30000;
@@ -54,7 +55,7 @@ function deal(state, rng, ctx) {
     state.phase = "memorize";
     state.grid = deck.slice(0, 12);
     state.community = deck.slice(12, 15);
-    state.picks = [null, null];
+    state.picks = state.wins.map(() => null);
     state.memorizeUntil = ctx.now() + MEMORIZE_MS;
     state.deadline = state.memorizeUntil + PICK_MS;
     const round = state.round;
@@ -68,8 +69,9 @@ function deal(state, rng, ctx) {
 }
 
 function resolve(state, rng, ctx, timeout) {
-    const auto = [false, false];
-    for (let seat = 0; seat < 2; seat++) {
+    const n = state.wins.length;
+    const auto = seats(n).map(() => false);
+    for (let seat = 0; seat < n; seat++) {
         if (state.picks[seat]) continue;
         const a = Math.floor(rng() * 12);
         let b = Math.floor(rng() * 11);
@@ -78,8 +80,8 @@ function resolve(state, rng, ctx, timeout) {
         auto[seat] = true;
     }
     const hands = state.picks.map((p) => evaluate([state.grid[p[0]], state.grid[p[1]], ...state.community]));
-    const c = compare(hands[0].score, hands[1].score);
-    const winner = c === 0 ? null : c > 0 ? 0 : 1;
+    const top = seats(n).filter((s) => hands.every((h) => compare(hands[s].score, h.score) >= 0));
+    const winner = top.length === 1 ? top[0] : null;
     if (winner !== null) state.wins[winner]++;
     state.phase = "reveal";
     state.reveal = {
@@ -89,10 +91,11 @@ function resolve(state, rng, ctx, timeout) {
         picks: state.picks,
         hands: hands.map((h) => ({ name: h.name, rank: h.score[0] })),
         winner,
+        tied: top.length > 1 ? top : [],
         auto,
         timeout: !!timeout,
     };
-    const decided = state.wins[0] >= 2 || state.wins[1] >= 2 || state.round >= MAX_ROUNDS;
+    const decided = state.wins.some((w) => w >= 2) || state.round >= MAX_ROUNDS;
     if (decided) {
         ctx.later(FINAL_MS, () => {
             state.over = true;
@@ -111,11 +114,11 @@ module.exports = {
     name: "Poker Pick",
     kind: "sim",
     quick: true,
-    players: [2, 2],
+    players: [2, 8],
     evaluate,
     compare,
-    init({ rng, ctx }) {
-        const state = { round: 0, wins: [0, 0], phase: "pick", grid: [], community: [], picks: [null, null], memorizeUntil: 0, deadline: 0, reveal: null, nextAt: null, over: false };
+    init({ rng, ctx, players = 2 }) {
+        const state = { round: 0, wins: seats(players).map(() => 0), phase: "pick", grid: [], community: [], picks: [], memorizeUntil: 0, deadline: 0, reveal: null, nextAt: null, over: false };
         deal(state, rng, ctx);
         return state;
     },
@@ -127,12 +130,22 @@ module.exports = {
             community: state.community,
             memorizeUntil: state.memorizeUntil,
             myPick: state.picks[seat],
-            theyLocked: !!state.picks[1 - seat],
+            locked: state.picks.map((x) => !!x),
+            theyLocked: state.picks.every((x, s) => s === seat || x),
             wins: state.wins,
             deadline: state.deadline,
             nextAt: state.nextAt,
             reveal: state.reveal,
             over: state.over,
+        };
+    },
+    tv(state) {
+        const rv = state.phase === "reveal" ? state.reveal : null;
+        return {
+            headline: "Round " + state.round + (state.phase === "memorize" ? " · memorize the cards" : state.phase === "pick" ? " · pick two" : ""),
+            endAt: state.phase === "memorize" ? state.memorizeUntil : state.phase === "pick" ? state.deadline : null,
+            scores: state.wins,
+            status: state.picks.map((x, s) => (rv ? rv.hands[s].name + (rv.winner === s ? " 🏆" : "") : x ? "Locked in" : "")),
         };
     },
     move(state, seat, p, ctx) {
@@ -142,15 +155,16 @@ module.exports = {
         const pick = Array.isArray(p.pick) ? p.pick.map(Number) : [];
         if (pick.length !== 2 || pick[0] === pick[1] || !pick.every((i) => Number.isInteger(i) && i >= 0 && i < 12)) return { error: "Pick exactly 2 cards." };
         state.picks[seat] = pick;
-        if (state.picks[0] && state.picks[1]) resolve(state, ctx.rng, ctx, false);
+        if (state.picks.every(Boolean)) resolve(state, ctx.rng, ctx, false);
         return { ok: true };
     },
     result(state) {
         if (!state.over) return null;
-        const [a, b] = state.wins;
-        if (a === b) return { winner: null, text: "Even at " + a + "-" + b + "." };
-        const w = a > b ? 0 : 1;
-        const h = state.reveal && state.reveal.winner === w ? state.reveal.hands[w].name : null;
-        return { winner: w, text: (h ? h + " takes it, " : "") + Math.max(a, b) + "-" + Math.min(a, b) + "." };
+        const res = ranked(state.wins, "high", "");
+        const w = res.winner;
+        const h = w !== null && state.reveal && state.reveal.winner === w ? state.reveal.hands[w].name : null;
+        const tally = state.wins.slice().sort((a, b) => b - a).join("-");
+        res.text = w === null ? "Even at " + tally + "." : (h ? h + " takes it, " : "") + tally + ".";
+        return res;
     },
 };

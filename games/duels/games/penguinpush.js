@@ -1,4 +1,5 @@
-// Both players secretly aim their penguins, then the server slides everyone at once.
+// Everyone secretly aims their penguins, then the server slides them all at once.
+const { ranked, seats } = require("../rank");
 const AIM_MS = 15000;
 const MAX_ROUNDS = 8;
 const PR = 8; // penguin radius
@@ -115,20 +116,19 @@ function resolve(state, ctx) {
     state.replayId++;
     const stepMs = Math.round(DT * EVERY * 1000);
     state.replay = { id: state.replayId, round: state.round, radius, startOut, radiusAfter: nextRadius, frames, falls, shrinkFalls, stepMs };
-    const a = alive(state, 0);
-    const b = alive(state, 1);
-    if (a === 0 && b === 0) state.over = { winner: null, text: "Everyone fell in! Draw." };
-    else if (a === 0) state.over = { winner: 1, text: "Pushed every penguin off!" };
-    else if (b === 0) state.over = { winner: 0, text: "Pushed every penguin off!" };
-    else if (state.round >= MAX_ROUNDS) {
-        if (a === b) state.over = { winner: null, text: "Out of rounds, " + a + " each. Draw." };
-        else state.over = { winner: a > b ? 0 : 1, text: "Out of rounds: " + Math.max(a, b) + " penguins vs " + Math.min(a, b) };
+    const left = state.locked.map((x, s) => alive(state, s));
+    left.forEach((x, s) => { if (!x && state.outAt[s] === null) state.outAt[s] = state.round; });
+    const up = left.filter(Boolean).length;
+    if (up < 2 || state.round >= MAX_ROUNDS) {
+        const list = left.filter(Boolean).sort((a, b) => b - a);
+        state.over = ranked(left.map((x, s) => (x ? 100 + x : state.outAt[s])), "high", "");
+        state.over.text = !up ? "Everyone fell in! Draw." : up === 1 ? "Pushed every penguin off!" : state.over.winner === null ? "Out of rounds, " + list[0] + " each. Draw." : "Out of rounds: " + list.join(" penguins vs ");
+        return;
     }
-    if (state.over) return;
     state.round++;
     state.radius = nextRadius;
-    state.aims = [{}, {}];
-    state.locked = [false, false];
+    state.aims = left.map(() => ({}));
+    state.locked = left.map((x) => !x);
     startRound(state, ctx, frames.length * stepMs + 900);
 }
 
@@ -145,23 +145,25 @@ module.exports = {
     name: "Penguin Push",
     kind: "sim",
     quick: true,
-    players: [2, 2],
+    players: [2, 6],
     simulate,
-    init({ ctx }) {
-        const spots = [[-42, 52], [0, 64], [42, 52]];
+    init({ ctx, players = 2 }) {
+        const spots = players > 3 ? [[-22, 60], [22, 60]] : [[-42, 52], [0, 64], [42, 52]];
         const penguins = [];
-        for (const seat of [0, 1]) {
+        for (const seat of seats(players)) {
+            const t = (seat * Math.PI * 2) / players;
             spots.forEach(([x, y], i) => {
-                const s = seat === 0 ? 1 : -1;
-                penguins.push({ id: seat * 3 + i, owner: seat, x: x * s, y: y * s, out: false });
+                penguins.push({ id: seat * spots.length + i, owner: seat, x: r1(x * Math.cos(t) - y * Math.sin(t)), y: r1(x * Math.sin(t) + y * Math.cos(t)), out: false });
             });
         }
         const state = {
             penguins,
             round: 1,
             radius: radiusFor(1),
-            aims: [{}, {}],
-            locked: [false, false],
+            per: spots.length,
+            aims: seats(players).map(() => ({})),
+            locked: seats(players).map(() => false),
+            outAt: seats(players).map(() => null),
             deadline: 0,
             replay: null,
             replayId: 0,
@@ -177,17 +179,22 @@ module.exports = {
             penguins: state.penguins.map((p) => ({ id: p.id, owner: p.owner, x: p.x, y: p.y, out: p.out })),
             myAims: mine,
             meLocked: state.locked[seat],
-            theyLocked: state.locked[1 - seat],
+            theyLocked: state.locked.every((x, s) => s === seat || x),
+            locked: state.locked,
+            per: state.per,
             round: state.round,
             maxRounds: MAX_ROUNDS,
             deadline: state.deadline,
             radius: state.radius,
             penguinRadius: PR,
-            left: [alive(state, 0), alive(state, 1)],
+            left: state.locked.map((x, s) => alive(state, s)),
             replay: state.replay,
             replayId: state.replayId,
             over: !!state.over,
         };
+    },
+    tv(state) {
+        return { headline: "Round " + state.round + " of " + MAX_ROUNDS, sub: "Aim, lock in, slide", endAt: state.over ? null : state.deadline, scores: state.locked.map((x, s) => alive(state, s)), status: state.locked.map((x, s) => (!alive(state, s) ? "Out" : x ? "Locked in" : "")) };
     },
     move(state, seat, p, ctx) {
         if (state.over) return { error: "The game is over." };
@@ -210,7 +217,7 @@ module.exports = {
         }
         if (p.lock) {
             state.locked[seat] = true;
-            if (state.locked[0] && state.locked[1]) resolve(state, ctx);
+            if (state.locked.every(Boolean)) resolve(state, ctx);
         }
         return { ok: true };
     },
