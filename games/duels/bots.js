@@ -886,66 +886,135 @@ function knifeBot(v, k) {
     return { move: { log: v.logIndex, throwAt: Math.round(at) }, wait: 1 };
 }
 
-// ripple: reads the headline (hard also knows its tips), sells what looks bad, buys what looks good, plays a card
+// ripple: prices each company after the bell (the headline, its own tip, deals the others look likely to make), guesses
+// how hard the others chase the news from what they did before, then orders what still pays after everyone's push.
+// It plays a secret move when it beats keeping it, and hard aims smears and audits at whoever is winning
+function ripplePlan(v, k) {
+    const s = k.seat;
+    const n = v.pos.length;
+    const R = v.rules;
+    const K = R.impact;
+    const hard = k.level === "hard";
+    const st = k.style || {};
+    const m = k.mem;
+    const left = v.rounds - v.round + 1;
+    const val = v.price.map((p, c) => Math.max(1, p - v.hype[c]));
+    const pos = v.pos[s];
+    const rivals = range(n).filter((o) => o !== s);
+    const plan = [];
+    const can = (t) => !v.me.play && v.left[s].includes(t) && !(st.no || []).includes(t) && (t !== "insider" || v.round < v.rounds);
+    const room = (c) => [Math.max(-R.step, R.min - pos[c]), Math.min(R.step, R.max - pos[c])];
+    if (st.random) {
+        range(4).forEach((c) => {
+            const [lo, hi] = room(c);
+            if (k.rng() < 0.6) plan.push({ act: "order", co: c, qty: lo + Math.floor(k.rng() * (hi - lo + 1)) });
+        });
+        const t = pick(k, v.left[s]);
+        if (t && k.rng() < 0.35 && can(t)) plan.unshift({ act: "play", type: t, co: Math.floor(k.rng() * 4) });
+        return plan;
+    }
+    const e = [0, 0, 0, 0];
+    v.news.eff.forEach((x) => (e[x.co] += x.dir * (x.big ? 0.23 : 0.11)));
+    if (st.pump) return [{ act: "order", co: 0, qty: room(0)[1] }];
+    if (st.chase) {
+        e.forEach((x, c) => x && plan.push({ act: "order", co: c, qty: x > 0 ? room(c)[1] : room(c)[0] }));
+        return plan;
+    }
+    // the obvious order on each company (the news, less the hype that will fade). What the others did last time
+    // against theirs says how hard they'll follow it this time
+    const obvious = range(4).map((c) => Math.max(-R.step, Math.min(R.step, (val[c] * e[c] - v.hype[c]) / (2 * K * val[c]))));
+    if (v.last && m.obvious && m.seen !== v.last.round) {
+        m.seen = v.last.round;
+        m.obvious.forEach((q, c) => Math.abs(q) >= 1 && rivals.forEach((o) => {
+            m.chase = (m.chase === undefined ? 0.5 : m.chase) * 0.8 + Math.max(-0.5, Math.min(1.5, v.last.fills[o][c] / q)) * 0.2;
+        }));
+    }
+    m.obvious = obvious;
+    const chase = hard ? Math.max(0.2, m.chase === undefined ? 0.5 : m.chase) : 0.5;
+    const flow = obvious.map((q) => q * chase * (n - 1));
+    const tip = v.me.tips.find((t) => t.round === v.round + 1);
+    if (tip) tip.eff.forEach((x) => (e[x.co] += x.dir * (x.big ? 0.2 : 0.09)));
+    e.forEach((x, c) => (e[c] += hard ? r(k, -0.03, 0.03) : r(k, -0.08, 0.08)));
+    // rivals sitting on a big position with a deal (or a big short with a smear) left may well use it
+    if (hard) rivals.forEach((o) => {
+        const big = range(4).sort((a, b) => v.pos[o][b] - v.pos[o][a]);
+        const p = Math.min(0.5, 1.5 / left);
+        if (v.left[o].includes("deal") && v.pos[o][big[0]] >= 5) e[big[0]] += (R.deal / 100) * p;
+        if (v.left[o].includes("smear") && v.pos[o][big[3]] <= -3) e[big[3]] -= (R.deal / 100) * p;
+    });
+    const audits = hard ? rivals.filter((o) => v.left[o].includes("audit")).length : 0;
+    const risk = (c) => Math.min(0.6, (audits * (e[c] ? 0.9 : 0.15)) / left);
+    const leader = rivals.slice().sort((a, b) => v.worth[b] - v.worth[a])[0];
+    // the best order on each company with these expected moves, then trim buys to the cash
+    function orders(ex) {
+        const out = range(4).map((c) => {
+            const [lo, hi] = room(c);
+            let best = { q: 0, g: 0 };
+            for (let q = lo; q <= hi; q++) {
+                const cp = v.price[c] + K * val[c] * (flow[c] + q);
+                const g = q * (val[c] * (1 + ex[c]) - cp) - Math.abs(q) * cp * ((R.fine / 100) * risk(c) + (hard ? 0.02 : 0));
+                if (g > best.g + 0.5) best = { q, g };
+            }
+            return { c, ...best, cp: v.price[c] + K * val[c] * (flow[c] + best.q) };
+        });
+        let cash = v.cash[s] - out.reduce((t, o) => t + (o.q < 0 ? o.q * o.cp : 0), 0);
+        const buys = out.filter((o) => o.q > 0).sort((a, b) => b.g / b.q / b.cp - a.g / a.q / a.cp);
+        buys.forEach((o) => {
+            while (o.q > 0 && o.q * o.cp > cash) {
+                o.g -= o.g / o.q;
+                o.q--;
+            }
+            cash -= o.q * o.cp;
+        });
+        const held = range(4).reduce((t, c) => t + pos[c] * val[c] * ex[c], 0);
+        return { out, total: out.reduce((t, o) => t + o.g, 0) + held };
+    }
+    const base = orders(e);
+    let best = { v: 0, play: null, res: base };
+    const avg = val.reduce((a, b) => a + b, 0) / 4;
+    const moves = v.left[s].length;
+    const keep = (t) => Math.max(0, 1 - moves / left) * { deal: 0.2 * avg * 6, smear: 0.2 * avg * 4, audit: 0.25 * avg * Math.max(1, chase * R.step * (n - 1)), insider: avg * 0.25 }[t];
+    const rel = hard ? 0.6 : 0;
+    range(4).forEach((c) => {
+        ["deal", "smear"].forEach((t) => {
+            if (!can(t)) return;
+            const ex = e.slice();
+            ex[c] += ((t === "deal" ? 1 : -1) * R.deal) / 100;
+            const res = orders(ex);
+            const hurt = rel * v.pos[leader][c] * val[c] * ((t === "deal" ? 1 : -1) * R.deal) / 100;
+            const gain = res.total - base.total - hurt - keep(t);
+            if (gain > best.v) best = { v: gain, play: { act: "play", type: t, co: c }, res };
+        });
+        if (can("audit")) {
+            const vol = hard ? Math.abs(flow[c]) + 0.15 * (n - 1) : e[c] ? R.step : 0.5;
+            const gain = vol * v.price[c] * (R.fine / 100) * (1 + (rel && e[c] && v.pos[leader][c] ? 0.3 : 0)) - keep("audit");
+            if (gain > best.v) best = { v: gain, play: { act: "play", type: "audit", co: c }, res: base };
+        }
+    });
+    if (can("insider") && avg * 0.35 - keep("insider") > best.v) best = { v: 1, play: { act: "play", type: "insider" }, res: base };
+    if (!hard && best.play && k.rng() < 0.4) best = { play: null, res: base };
+    // an insider tip is read first, then the orders are planned again with it
+    if (best.play && best.play.type === "insider") return [best.play, { replan: true }];
+    if (best.play) plan.push(best.play);
+    best.res.out.forEach((o) => o.q && plan.push({ act: "order", co: o.c, qty: o.q }));
+    return plan;
+}
 function rippleBot(v, k) {
     if (v.phase !== "trade" || v.ready[k.seat]) return null;
-    const st = k.state;
-    if (k.mem.round !== v.round) {
-        k.mem.round = v.round;
-        const exp = [0, 0, 0, 0, 0];
-        st.news[v.round - 1].eff.forEach((e) => (exp[e.co] += k.level === "hard" ? e.v : e.v * r(k, 0.2, 1.5)));
-        // hard has been reading the charts: it mostly knows each pattern. Easy just rides the last move
-        const P = G("ripple").PATTERNS;
-        st.moves.forEach((m, i) => {
-            const pat = m.follow === undefined ? P[m.p][1][(m.at + v.round - 1) % P[m.p][1].length] : [1, 1.5, 0.5, -1][m.f] * (st.lastMove[m.follow] || 0);
-            exp[i] += k.level === "hard" ? (k.rng() < 0.75 ? pat : 0) : 0.5 * (st.lastMove[i] || 0);
-        });
-        v.price.forEach((p, i) => {
-            if (!p) exp[i] = -9;
-            else exp[i] += r(k, -0.03, 0.03);
-        });
-        k.mem.exp = exp;
-        k.mem.steps = ["sell", "card", "buy", "ready"];
-        k.mem.at = k.now() + think(k, [4000, 12000], [2500, 7000]);
+    const m = k.mem;
+    if (m.round !== v.round) {
+        m.round = v.round;
+        m.plan = ripplePlan(v, k);
+        m.at = k.now() + think(k, [4000, 12000], [2500, 7000]);
     }
-    if (k.now() < k.mem.at) return null;
-    const exp = k.mem.exp;
-    const step = k.mem.steps.shift();
-    const wait = r(k, 300, 800);
-    k.mem.at = k.now() + think(k, [2000, 5000], [1200, 3000]);
-    if (step === "sell") {
-        const bad = v.me.hold.map((q, i) => (q > 0 && exp[i] < -0.02 ? i : -1)).filter((i) => i >= 0);
-        if (bad.length) {
-            k.mem.steps.unshift("sell");
-            return { move: { act: "trade", co: bad[0], qty: -v.me.hold[bad[0]] }, wait };
-        }
-        k.mem.at = k.now();
-        return null;
+    if (k.now() < m.at) return null;
+    m.at = k.now() + think(k, [1500, 4000], [800, 2000]);
+    let step = m.plan.shift();
+    if (step && step.replan) {
+        m.plan = ripplePlan(v, k);
+        step = m.plan.shift();
     }
-    if (step === "card") {
-        const i = v.me.hand.findIndex((c) => !c.used);
-        if (i >= 0 && !v.me.played && k.rng() < 0.6) {
-            const type = v.me.hand[i].type;
-            const live = range(5).filter((c) => v.price[c]);
-            const best = live.sort((a, b) => exp[b] - exp[a]);
-            const co = type === "hype" ? best[0] : type === "rumor" ? best[best.length - 1] : type === "freeze" ? (best.find((c) => v.me.hold[c] > 0 && exp[c] < 0) ?? best[best.length - 1]) : best[0];
-            return { move: { act: "card", i, co }, wait };
-        }
-        // no cards: sometimes buy one for next round
-        if (i < 0 && v.me.cash > 500 && k.rng() < (k.level === "hard" ? 0.4 : 0.2)) return { move: { act: "buycard", type: k.level === "hard" ? "hype" : pick(k, ["hype", "rumor", "freeze", "tip"]) }, wait };
-        return null;
-    }
-    if (step === "buy") {
-        const co = range(5).filter((c) => v.price[c]).sort((a, b) => exp[b] - exp[a])[0];
-        if (co !== undefined && exp[co] > 0.02) {
-            const spend = v.me.cash * (k.level === "hard" ? 0.8 : r(k, 0.2, 0.6));
-            const qty = Math.floor(spend / v.price[co]);
-            if (qty > 0) return { move: { act: "trade", co, qty }, wait };
-        }
-        return null;
-    }
-    if (step === "ready") return { move: { act: "ready" }, wait };
-    return null;
+    return { move: step || { act: "ready" }, wait: r(k, 300, 800) };
 }
 
 // casino: a gambler with a bankroll plan. Hard bets small and smart and follows the Hot Table, easy chases. Out of chips: heckles
@@ -1265,96 +1334,94 @@ function kitchenBot(v, k) {
     return null;
 }
 
-// card shop: buys a pack or two, rips most, puts its best spares on the table, haggles by market value
+// card shop: rips what it buys, fills Wanted requests that pay, buys what the news and the board favour, prices its
+// table for the day, haggles by personality, and goes fishing when it's broke. k.style lets the sim try other plans
 function shopBot(v, k) {
     const st = k.state;
     const s = k.seat;
     const M = require("./cardshop/market");
-    const val = (key) => M.value(st, +key);
-    const wait = think(k, [1800, 3500], [1000, 2000]);
+    const G = require("./games/cardshop");
+    const C = G.CFG;
     const hard = k.level === "hard";
+    const sty = k.style || {};
+    const val = (key) => M.value(st, +key);
+    const wait = think(k, [1500, 3000], [800, 1800]);
     if (st.phase === "done") return null;
+    const last = st.day >= C.days;
+    const news = st.news[st.day];
     if (st.phase === "rush") {
         const o = st.q[s][0];
-        if (o && k.mem.offer !== o.id) {
-            k.mem.offer = o.id;
-            const ratio = o.cash / o.m;
-            const act = hard ? (ratio >= 1.05 ? "deal" : o.ask / o.cash <= 1.3 ? "counter" : ratio >= 0.9 ? "deal" : "no") : pick(k, ["deal", "deal", "counter", "no"]);
-            return { move: { act, id: o.id }, wait: r(k, 1200, 3500) };
+        if (!o || k.mem.offer === o.id + ":" + o.rounds) return null;
+        k.mem.offer = o.id + ":" + o.rounds;
+        const x = o.cash / o.m;
+        const floor = last ? 0.55 : sty.floor !== undefined ? sty.floor : hard ? 0.8 : 0.65;
+        let act = x >= floor ? "deal" : "no";
+        let c;
+        const haggle = sty.haggle !== undefined ? sty.haggle : hard ? 1 : 0.3;
+        if (o.opts.length && x < (sty.take || 1.05) && k.rng() < haggle && !(o.ty === "flipper" && o.rounds)) {
+            act = "counter";
+            c = (o.ty === "whale" || o.ty === "kid") && o.opts.some((y) => y.id === "full") ? "full" : o.opts[0].id;
         }
-        if (!st.sniped[s] && k.mem.snipeDay !== st.day && st.q.some((q, x) => x !== s && q.length > 1) && k.rng() < (hard ? 0.05 : 0.02)) {
-            k.mem.snipeDay = st.day;
-            return { move: { act: "snipe" }, wait: r(k, 300, 900) };
-        }
-        return null;
+        return { move: { act, id: o.id, c }, wait: r(k, 900, 2600) };
     }
     if (st.ready[s]) return null;
-    if (st.phase === "morning") {
-        const sealed = st.packs[s].findIndex((n) => n > 0);
-        if (sealed >= 0) return { move: { act: "rip", p: sealed }, wait: r(k, 1500, 3000) };
-        const offers = st.offers.slice().sort((a, b) => st.pack[a] - st.pack[b]);
-        const p = hard ? offers.slice().reverse().find((x) => st.cash[s] > st.pack[x] * 1.5) ?? offers[0] : pick(k, offers);
-        const keep = hard ? 1.5 : 1.2;
-        if (st.bought[s] < 3 && st.cash[s] > st.pack[p] * keep) return { move: { act: "buy", p }, wait };
-        return { move: { act: "ready" }, wait };
-    }
-    if (st.phase === "table") {
-        if (hard && st.day === 1 && st.spots[s] < 4 && st.cash[s] > 120) return { move: { act: "upgrade", what: "spot" }, wait };
-        if (hard && st.day === 2 && !st.sign[s] && st.cash[s] > 150) return { move: { act: "upgrade", what: "sign" }, wait };
-        const row = st.table[s];
-        const empty = row.findIndex((x) => !x);
-        if (empty >= 0) {
-            const shown = (key) => row.filter((d) => d && d.k === +key).length;
-            const spare = Object.keys(st.own[s]).filter((key) => st.own[s][key] - shown(key) > 0).sort((a, b) => val(b) - val(a));
-            if (spare.length) {
-                const key = +spare[0];
-                const rare = M.CARDS[M.idxOf(key)].r >= 3;
-                return { move: { act: "slot", i: empty, k: key, tier: hard ? (rare ? "premium" : "fair") : pick(k, ["cheap", "fair", "premium"]) }, wait: r(k, 900, 1800) };
-            }
+    if (st.phase === "night") return { move: { act: "ready" }, wait: r(k, 2500, 6000) };
+    const f = st.fished[s];
+    if (f && f.day === st.day && !f.done) return { move: { act: "fish", progress: k.rng() < (hard ? 0.85 : 0.6) ? 1 : 0.5 }, at: f.start + r(k, 4000, 9000) };
+    const sealed = st.packs[s].findIndex((n) => n > 0);
+    if (sealed >= 0) return { move: { act: "rip", p: sealed }, wait: r(k, 1200, 2500) };
+    if (sty.wanted !== false)
+        for (const w of st.wanted) {
+            if (w.by !== null) continue;
+            const keys = G.handIn(st, s, w);
+            if (keys && w.reward >= keys.reduce((t, x) => t + val(x), 0) * (hard ? 1.05 : 0.8)) return { move: { act: "wanted", id: w.id }, wait };
         }
-        return { move: { act: "ready" }, wait };
+    const low = G.cheapest(st);
+    if (st.cash[s] < low && !(f && f.day === st.day)) return { move: { act: "fish", start: true }, wait };
+    const plan = sty.packs ? sty.packs[st.day - 1] : hard ? [3, 3, 3, 2, 1][st.day - 1] : [2, 2, 2, 1, 1][st.day - 1];
+    const keep = sty.reserve !== undefined ? sty.reserve : hard ? 5 : 0;
+    if (st.bought[s] < plan) {
+        const can = st.stock.filter((x) => x.q > 0 && x.price <= st.cash[s] - keep);
+        const score = (x) => {
+            if (sty.buy === "pricey") return x.price;
+            if (sty.buy === "cheap") return -x.price;
+            let sc = k.rng() * 0.2;
+            if (news.set === x.p) sc += news.id === "hot" ? 0.3 : 0.2;
+            st.wanted.forEach((w) => w.by === null && w.need.s === x.p && (sc += 0.15));
+            return sc;
+        };
+        if (can.length) return { move: { act: "buy", p: (hard || sty.buy ? can.sort((a, b) => score(b) - score(a)) : [pick(k, can)])[0].p }, wait };
     }
-    return { move: { act: "ready" }, wait: r(k, 5000, 9000) };
+    // the table: best spares out, priced for the day
+    const boosted = (key) => {
+        const c = M.CARDS[M.idxOf(key)];
+        return (news.id === "hot" && c.s === news.set) || (news.id === "type" && c.t === news.type) || (news.id === "shiny" && (c.r >= 3 || M.isFoil(key)));
+    };
+    const tier = (key) => (sty.tier ? sty.tier : !hard ? pick(k, ["fair", "fair", "high", "steep"]) : last ? sty.last || "fair" : boosted(key) ? "steep" : "high");
+    const row = st.table[s];
+    const shown = (key) => row.filter((d) => d && d.k === key).length;
+    const spares = Object.keys(st.own[s]).map(Number).filter((key) => st.own[s][key] - shown(key) > 0).sort((a, b) => val(b) - val(a));
+    const empty = row.findIndex((d) => !d);
+    if (empty >= 0 && spares.length) return { move: { act: "slot", i: empty, k: spares[0], tier: tier(spares[0]) }, wait: r(k, 700, 1500) };
+    if (hard && spares.length) {
+        const worst = row.reduce((b, d, i) => (d && (b < 0 || val(d.k) < val(row[b].k)) ? i : b), -1);
+        if (worst >= 0 && val(row[worst].k) < val(spares[0]) * 0.75) return { move: { act: "slot", i: worst, k: spares[0], tier: tier(spares[0]) }, wait: r(k, 700, 1500) };
+    }
+    if (hard && k.mem.tiered !== st.day) {
+        const i = row.findIndex((d) => d && d.tier !== tier(d.k) && C.tiers[tier(d.k)]);
+        if (i >= 0) return { move: { act: "slot", i, tier: tier(row[i].k) }, wait: r(k, 500, 1000) };
+        k.mem.tiered = st.day;
+    }
+    return { move: { act: "ready" }, wait };
 }
 
-// town rivals: tries every market tile on every open lot and keeps the best trade-off of points, income and hurting rivals
+// town rivals: townrivals/brain.js values every building on every open lot from what everyone can see and bids by
+// rule of thumb: on ⭐ lots, a lot far better than the rest, everything in the last round. Easy plays loose, ignores rivals
 function townBot(v, k) {
-    if (!v.myTurn) return null;
-    const g = G("townrivals");
-    const st = k.state;
-    const s = k.seat;
-    const left = v.rounds - v.round;
-    const n = st.coins.length;
-    const before = range(n).map((x) => g.score(st, x).total);
-    const nb = (i) => [i - st.size, i + st.size, i % st.size ? i - 1 : -1, i % st.size < st.size - 1 ? i + 1 : -1].filter((j) => j >= 0 && j < st.cells.length);
-    const opts = [];
-    const lots = st.cells.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
-    const placing = v.phase === "place";
-    for (const p of placing ? [v.hands[s]] : v.pool) {
-        const d = v.defs[p.t];
-        if (!placing && d.cost > st.coins[s]) continue;
-        for (const i of lots) {
-            st.cells[i] = { t: p.t, o: s };
-            const after = range(n).map((x) => g.score(st, x).total);
-            // coins it will make before the game ends (3 coins = 1 point), robbing included
-            const coins = (g.tileIncome(st, i) + g.victims(st, i).length * (d.steal || 0)) * left;
-            st.cells[i] = null;
-            const mine = after[s] - before[s];
-            const theirs = range(n).filter((x) => x !== s).reduce((t, x) => t + after[x] - before[x], 0);
-            // a home next to open lots has room to grow
-            const room = d.tags.includes("home") ? nb(i).filter((j) => !st.cells[j]).length * 0.15 : 0;
-            const val = mine - theirs * (k.level === "hard" ? 0.6 : 0.2) + (coins - (placing ? 0 : d.cost)) / 3 + room;
-            opts.push({ p, i, val });
-        }
-    }
-    const wait = think(k, [1500, 3500], [1000, 2200]);
-    if (!opts.length) return { move: { act: "pass" }, wait };
-    opts.sort((a, b) => b.val - a.val);
-    if (placing) return { move: { act: "place", cell: (k.level === "hard" ? opts[0] : opts[Math.floor(k.rng() * Math.min(3, opts.length))]).i }, wait };
-    const passVal = (v.pass + (left ? 0 : 0)) / 3;
-    const pickOpt = k.level === "hard" ? opts[0] : opts[Math.floor(k.rng() * Math.min(6, opts.length))];
-    if (pickOpt.val < passVal) return { move: { act: "pass" }, wait };
-    return { move: { act: "take", id: pickOpt.p.id }, wait };
+    if (v.phase !== "plan" || v.over || v.locked[k.seat]) return null;
+    const hard = k.level === "hard";
+    const w = hard ? { noise: 0.6, starBid: 3, gap: 1, endAll: true } : { spite: 0, coin: 0.45, room: 0.3, goal: 0.5, noise: 3, starBid: 1 };
+    return { move: require("./townrivals/brain").choose(G("townrivals"), k.state, k.seat, w, k.rng), wait: think(k, [5000, 14000], [3500, 10000]) };
 }
 
 // never have I bet: answers honestly-ish, bets on what a room usually says (hard counts itself in properly)
@@ -1388,19 +1455,19 @@ function recipeBot(v, k) {
     return { move: { act: "ask", dish }, wait };
 }
 
-// critter island: spends coins on traits and food near its own critters, bets on the leader, votes to hurt whoever's ahead
+// critter island: grows its home before the den fills, plants near home, lights fires when fed, calls its critters once a day
 function critterBot(v, k) {
     const s = k.seat;
     const hard = k.level === "hard";
     const wait = think(k, [1500, 4000], [900, 2500]);
     const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     if (v.phase === "pick") {
-        if (v.turn !== s) return null;
-        const pref = ["bunny", "turtle", "squirrel", "raccoon", "fox", "mouse", "beaver", "skunk", "hedgehog", "frog", "lizard"].filter((x) => !v.picks.includes(x));
-        return { move: { act: "pick", k: hard ? pref[0] : pick(k, pref) }, wait };
+        if (v.picks[s] || v.want) return null;
+        const left = Object.keys(v.speciesDefs).filter((x) => !v.picks.includes(x));
+        return { move: { act: "pick", k: pick(k, left) }, wait };
     }
     if (v.phase === "home") {
-        if (v.turn !== s) return null;
+        if (v.homes[s] || v.spot) return null;
         for (let i = 0; i < 300; i++) {
             const p = { x: 3 + k.rng() * (v.w - 6), y: 2.5 + k.rng() * (v.h - 5) };
             const e = ((p.x - v.w / 2) / (v.w / 2 - 1)) ** 2 + ((p.y - v.h / 2) / (v.h / 2 - 1)) ** 2;
@@ -1408,14 +1475,28 @@ function critterBot(v, k) {
         }
         return null;
     }
-    if (v.out[s] !== null || v.ready[s]) return null;
-    if (v.phase === "night") return { move: { act: "ready" }, wait: r(k, 3000, 6000) };
+    if (v.out[s] !== null) return null;
+    const home = v.homes[s];
+    const pop = v.pops[s];
+    // once a day: ring the bell when lots of berries are out, else lure them to a full bush near home
+    if (v.phase === "day") {
+        if (v.used[s] || k.mem.called === v.day) return null;
+        k.mem.called = v.day;
+        if (!hard && k.rng() < 0.4) return null;
+        const at = hard ? 0.35 + k.rng() * 0.3 : 0.2 + k.rng() * 0.5;
+        const when = Date.now() + Math.max(0, (v.dayTicks * at - v.t) * 500);
+        const carrying = v.critters.filter((c) => c[1] === s).reduce((a, c) => a + c[6], 0);
+        const bush = v.bushes.filter((b) => !b.grow && b.food >= 4 && d(b, home) < 9 && v.homes.every((h, x) => x === s || d(h, b) >= 3)).sort((a, b) => d(a, home) - d(b, home))[0];
+        if (carrying >= pop || !bush || (!hard && k.rng() < 0.3)) return { move: { act: "call" }, at: when };
+        return { move: { act: "call", x: bush.x, y: bush.y }, at: when };
+    }
+    if (v.ready[s]) return null;
+    if (v.phase === "night") return { move: { act: "ready" }, wait: r(k, 2000, 4000) };
     if (v.phase !== "build") return null;
     const g = G("critters");
-    const home = v.homes[s];
     const coins = v.coins[s];
     const stash = v.stash[s];
-    const pop = v.pops[s];
+    const cap = v.caps[s];
     if (k.mem.day !== v.day) {
         k.mem.day = v.day;
         k.mem.buys = 0;
@@ -1430,28 +1511,37 @@ function critterBot(v, k) {
         }
         return null;
     };
+    const f = v.forecast || { room: cap - pop, chance: 0 };
     const want = [];
-    if (!v.fire[s] && pop >= 4 && stash >= pop + 4) want.push(["fire"]);
-    if (pop >= 3) want.push(["seed", near(home, 2.8, hard ? 5 : 8, "seed")]);
-    if (hard && !v.owned[s].includes("store") && v.night && v.night[s].robbed >= 2) want.push(["store"]);
+    // a den with no room wastes babies, and a full pantry wastes berries
+    if (f.room <= (hard ? 3 : 1) && v.day < v.days - 1) want.push(["den"]);
+    if (stash >= v.pantries[s] - (hard ? 6 : 2)) want.push(["pantry"]);
+    if (!v.fire[s] && pop >= 4 && stash >= pop + 4 && f.room >= 3) want.push(["fire"]);
+    if (pop >= 3 && !v.bushFull && v.day <= v.days - 2) want.push(["seed", near(home, 2.8, hard ? 5 : 8, "seed")]);
+    if (!v.owned[s].includes("store") && v.night && v.night[s].robbed >= (hard ? 2 : 4)) want.push(["store"]);
+    if (hard && v.day >= v.days - 4 && !v.owned[s].includes("nest")) want.push(["nest"]);
     const rival = v.homes.map((h, x) => x).filter((x) => x !== s && v.out[x] === null)[0];
+    // the closest bush to home worth fencing in
+    const pen = v.bushes.filter((b) => !b.tree && d(b, home) < 7).sort((a, b) => d(a, home) - d(b, home)).find((b) => g.penFor(k.state, b, s));
+    if (hard && pen && v.night && v.night.some((nt, x) => x !== s && nt.stored > (v.night[s].stored || 0))) want.push(["fence", pen]);
     want.push(pick(k, [
         ["scarecrow", near(home, 2.8, 4, "scarecrow")],
         ["spikes", near(home, 2.8, 5, "spikes")],
-        ["tower", near(home, 2.8, 4, "tower")],
+        ["tower", near(home, 2.4, 3.5, "tower")],
         ["herb", near(home, 2.8, 5, "herb")],
         ["winterberry", near(home, 2.8, 6, "winterberry")],
-        ["nest"],
         ["thorn", near(home, 3, 7, "thorn")],
         ["hive", near(home, 3, 6, "hive")],
-        rival !== undefined ? ["snare", near(v.homes[rival], 2.7, 4, "snare")] : ["wall", near(home, 3, 5, "wall")],
-        ["wall", near(home, 3, 5, "wall")],
+        ["tunnel", near(home, 4, 7, "tunnel")],
+        ["tree", near(home, 3, 6, "tree")],
+        rival !== undefined ? ["snare", near(v.homes[rival], 2.7, 4, "snare")] : ["fence", pen],
+        ["fence", pen],
     ]));
-    if (hard && coins >= 6 && k.rng() < 0.3) want.push(["tree", near(home, 3, 6, "tree")]);
-    if (k.mem.buys < (hard ? 4 : 3))
+    if (k.mem.buys < (hard ? 7 : 4))
         for (const [key, at] of want) {
             const it = v.shop[key];
-            if (!it || !v.offers.includes(key) || coins < it.coins || stash - (it.food || 0) < pop / 2 || (it.place && !at)) continue;
+            const cost = v.prices[key];
+            if (!it || !(v.offers.includes(key) || v.home.includes(key)) || coins < cost || stash - (it.food || 0) < pop / 2 || (it.place && !at)) continue;
             if (it.once && v.owned[s].includes(key)) continue;
             k.mem.buys++;
             const move = { act: "buy", k: key };
@@ -1522,35 +1612,98 @@ function tallyBot(v, k) {
     return { move: best[0], wait };
 }
 
-// hit, stay: reads its own total against the limit. Hits while it has room, bets on a hand near the limit, folds a bust
+// hit, stay: counts the cards it can see to know what's left in the deck, hits while the odds of not busting are good,
+// bets by how its hand stacks up against everyone's face-up cards (with the odd bluff), and shows off a winning hand now
+// and then. Easy plays looser and guesses more; hard counts the deck and reads the table
 function hitstayBot(v, k) {
     const s = k.seat;
     const hard = k.level === "hard";
     const wait = think(k, [900, 2200], [600, 1400]);
-    if (v.phase === "show") return v.me.canShow ? { move: { act: k.rng() < 0.2 ? "show" : "hide" }, wait } : null;
     const mine = v.cards[s] || [];
+    if (v.phase === "show") {
+        if (!v.me.canShow) return null;
+        // brag about a good hand that won without a showdown, hide a bluff (and nearly always hide a fold)
+        const sh = v.show;
+        const won = sh && sh.rows.some((r) => r.s === s && r.win);
+        const gap = v.limit - v.me.total;
+        const brag = won && gap >= 0 && gap <= 2 ? (hard ? 0.35 : 0.6) : won ? (hard ? 0 : 0.1) : 0.08;
+        return { move: { act: k.rng() < brag ? "show" : "hide" }, wait };
+    }
     if (v.phase === "reveal") {
         if (!v.in[s] || v.picked[s]) return null;
-        // hard turns up its lowest card, easy any card
+        // hard turns up its lowest card (gives the least away), easy any card
         const i = hard ? mine.reduce((b, c, j) => (c.v < mine[b].v ? j : b), 0) : Math.floor(k.rng() * mine.length);
         return { move: { act: "reveal", i }, wait: r(k, 1500, 4000) };
     }
     if (!v.myTurn) return null;
-    const gap = v.limit - v.me.total;
-    if (v.phase === "hit") return { move: { act: gap >= (hard ? 3 : 2 + k.rng() * 2) || (gap < 0 && gap >= -2 && k.rng() < 0.5) ? "hit" : "stay" }, wait };
-    const owe = v.me.owe;
+    const total = v.me.total;
+    const gap = v.limit - total;
+    // the deck: every card minus the ones it can see (its own, and everyone's face-up or shown cards)
+    const left = {};
+    G("hitstay").CFG.deck.forEach(([x, c]) => (left[x] = c));
+    v.cards.forEach((cs) => cs.forEach((c) => c.v !== null && (left[c.v] = (left[c.v] || 0) - 1)));
+    const pool = Object.keys(left).flatMap((x) => Array(Math.max(0, left[x])).fill(Number(x)));
+    const odds = (ok) => (pool.length ? pool.filter(ok).length / pool.length : 0);
+    const mean = pool.length ? pool.reduce((a, x) => a + x, 0) / pool.length : 2.5;
+    // rivals still in: their face-up total, and a guess at the rest
+    const rivals = v.in.map((on, o) => (on && o !== s ? v.cards[o] : null)).filter(Boolean).map((cs) => {
+        const up = cs.filter((c) => c.v !== null);
+        const seen = up.reduce((a, c) => a + c.v, 0);
+        return { seen, guess: seen + (cs.length - up.length) * mean, hidden: cs.length - up.length };
+    });
+    // a rival whose face-up cards alone already beat this total without going over
+    const beaten = gap >= 0 && rivals.some((x) => x.seen > total && x.seen <= v.limit);
+    const allBust = gap < 0 && rivals.every((x) => x.seen > v.limit);
+
+    if (v.phase === "hit") {
+        let hit;
+        if (gap === 0) hit = false;
+        else if (gap > 0) {
+            const safe = hard ? odds((x) => x <= gap) : Math.min(1, Math.max(0, (gap - 0.5) / 4));
+            // needs better odds the closer it is; chases harder when a face-up hand already beats it
+            const need = (hard ? 0.62 : 0.5 + k.rng() * 0.2) - (beaten ? 0.3 : 0) + (gap <= 2 ? 0.08 : 0);
+            hit = safe >= need;
+        } else {
+            // bust: only a −1 helps (back under, or lower for the all-bust closest rule)
+            const minus = odds((x) => x < 0);
+            hit = hard ? (gap === -1 && minus > 0.15) || (allBust && minus > 0.35) : gap >= -2 && k.rng() < 0.35;
+        }
+        return { move: { act: hit ? "hit" : "stay" }, wait };
+    }
+
+    // betting: how good the hand looks, 1 sure to win, 0 hopeless
     const late = v.phase === "bet2";
-    // how good the hand looks: 1 spot on, 0 hopeless
-    const good = gap < 0 ? (late ? 0 : 0.15) : late ? Math.max(0, 1 - gap / 4) : gap <= 4 ? 0.7 : 0.45;
+    let good;
+    if (gap < 0) {
+        // a bust only wins if everyone busts and it's the lowest
+        const lowest = rivals.every((x) => x.seen > v.limit && x.guess > total);
+        good = late ? (lowest ? 0.55 : 0.03) : gap >= -1 ? 0.25 : 0.1;
+    } else if (!late) {
+        // early: closeness, plus the room to improve by hitting
+        good = gap === 0 ? 0.85 : gap <= 2 ? 0.7 : 0.45 + 0.25 * odds((x) => x > 0 && x <= gap);
+    } else {
+        good = Math.max(0.1, 1 - gap / Math.max(4, v.limit * 0.6));
+        // rivals who look closer pull it down
+        const ahead = rivals.filter((x) => x.guess <= v.limit && x.guess > total).length;
+        good -= ahead * (hard ? 0.18 : 0.1);
+        if (beaten) good = Math.min(good, 0.08);
+        if (rivals.every((x) => x.seen > v.limit)) good = 1;
+    }
+    if (!hard) good += k.rng() * 0.3 - 0.15;
+    const owe = v.me.owe;
     const call = { act: "call" };
-    // a big bet scares it off unless the hand is strong; it stops re-raising once the bet is a big part of its stack
-    const frac = owe / Math.max(1, v.chips[s]);
-    const big = v.high >= v.chips[s] * 0.25 && good < 0.95;
-    if (!big && good + (hard ? 0 : k.rng() * 0.3 - 0.15) > 0.75 && v.cap > v.high) {
-        const to = Math.min(v.cap, v.high + Math.max(1, Math.round(v.chips[s] * (hard ? 0.2 : r(k, 0.05, 0.3)))));
+    const stack = v.chips[s];
+    const frac = owe / Math.max(1, stack);
+    const canRaise = v.cap > v.high;
+    // once the bet is a big part of its stack it only raises with a very strong hand
+    const big = v.high >= stack * 0.25 && good < 0.9;
+    const bluff = !owe && canRaise && k.rng() < (hard ? 0.12 : 0.07);
+    if (canRaise && ((!big && good > 0.72) || bluff)) {
+        const size = bluff ? r(k, 0.05, 0.15) : hard ? 0.1 + good * 0.2 : r(k, 0.05, 0.3);
+        const to = Math.min(v.cap, v.high + Math.max(1, Math.round(stack * size)));
         return { moves: [{ act: "raise", to }, call], wait };
     }
-    if (owe && good + (hard ? 0 : k.rng() * 0.2 - 0.1) < Math.min(0.95, 0.15 + frac * 1.1)) return { move: { act: "fold" }, wait };
+    if (owe && good < Math.min(0.95, 0.15 + frac * 1.1)) return { move: { act: "fold" }, wait };
     return { move: call, wait };
 }
 

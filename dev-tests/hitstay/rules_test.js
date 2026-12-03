@@ -129,13 +129,14 @@ callRound(G);
 sh = G.st.show;
 const firstAfter = ord(G).find((s) => s === 0 || s === 1);
 check("split: pot 9 -> 5/4, odd chip to first after dealer", sh.how === "split" && G.st.chips[firstAfter] === 27 + 5 && G.st.chips[1 - firstAfter] === 27 + 4, JSON.stringify([G.st.chips, G.st.dealer]));
-// all bust -> chop
+// all bust -> the lowest total is closest and wins
 G = game(3, 10, {});
 rig(G, [[7, 6, 5], [6, 6, 5], [5, 5, 5]], 5);
 toShow(G);
 sh = G.st.show;
-check("all bust: chop back evenly, no winner", sh.how === "chop" && sh.rows.every((r) => !r.win && r.got === 1) && G.st.chips.every((c) => c === 30));
-// chop with a folded player: only showdown players share
+check("all bust: lowest total wins the pot", sh.how === "closest" && sh.rows.every((r) => r.bust) && sh.rows[0].s === 2 && sh.rows[0].win && sh.rows[0].got === 3 && sh.rows.filter((r) => r.win).length === 1 && G.st.chips[2] === 29 + 3 && G.st.chips[0] === 29 && G.st.chips[1] === 29, JSON.stringify(sh));
+check("all bust: the log says closest wins", G.st.log.some((l) => /Everyone bust! Closest to 5/.test(l.text)) && G.st.log.some((l) => l.s === 2 && /won 3 with 15/.test(l.text)));
+// all bust with a folded player: only showdown players can win
 G = game(3, 11, {});
 rig(G, [[7, 6, 5], [6, 6, 5], [5, 5, 5]], 5);
 revealAll(G);
@@ -145,7 +146,30 @@ callRound(G);
 stayAll(G);
 callRound(G);
 sh = G.st.show;
-check("chop only among showdown players", sh.how === "chop" && sh.rows.length === 2 && G.st.chips[q[0]] === 29 && G.st.chips[q[1]] + G.st.chips[q[2]] === 61);
+const low = q.slice(1).reduce((b, s) => (G.st.cards[s].length && g.sum(G.st.cards[s]) < g.sum(G.st.cards[b]) ? s : b), q[1]);
+check("all bust: folded player can't take it, lowest showdown total does", sh.how === "closest" && sh.rows.length === 2 && G.st.chips[q[0]] === 29 && sh.rows.find((r) => r.win).s === low && G.st.chips[low] === 32, JSON.stringify(sh));
+// all bust, tied lowest: more cards wins
+G = game(3, 21, {});
+rig(G, [[5, 4, 1], [6, 4, 1], [6, 6, 6]], 5);
+revealAll(G);
+callRound(G);
+while (G.st.phase === "hit") {
+    const s = G.st.turn;
+    if (s === 0 && G.st.cards[0].length === 3) {
+        G.st.deck.push(1);
+        mv(G, 0, { act: "hit" });
+    } else mv(G, s, { act: "stay" });
+}
+callRound(G);
+sh = G.st.show;
+check("all bust tie on 11: more cards wins", sh.how === "cards" && sh.rows.every((r) => r.bust) && sh.rows[0].s === 0 && sh.rows[0].total === 11 && sh.rows[0].count === 4 && sh.rows[0].win && !sh.rows[1].win && G.st.chips[0] === 29 + 3, JSON.stringify(sh));
+// all bust, same lowest total and cards: split
+G = game(3, 22, {});
+rig(G, [[6, 4, 1], [5, 5, 1], [7, 7, 7]], 5);
+toShow(G);
+sh = G.st.show;
+const first2 = ord(G).find((s) => s === 0 || s === 1);
+check("all bust exact tie: split, odd chip to first after dealer", sh.how === "split" && sh.rows.every((r) => r.bust) && sh.rows.filter((r) => r.win).length === 2 && !sh.rows.find((r) => r.s === 2).win && G.st.chips[first2] === 29 + 2 && G.st.chips[1 - first2] === 29 + 1 && G.st.chips[2] === 29, JSON.stringify([G.st.chips, sh]));
 // minus one rescues
 G = game(2, 12, {});
 rig(G, [[7, 5, -1], [5, 5, 1]], 11);

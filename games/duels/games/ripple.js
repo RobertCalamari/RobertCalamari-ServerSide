@@ -1,60 +1,33 @@
-// Ripple Market: five made-up companies, 8 rounds of secret trading. Every company quietly runs its own movement
-// pattern, picked from a big list (up, up, crash; a slow climb with a dip...), starting at a random point in it, and a
-// couple of them just copy another company's last move (or do the opposite). Read the charts and spot the pattern.
-// Each round: a public headline, a trading window (buy/sell at the posted price, play one action card), then prices
-// move on the pattern, the news, net money in/out, cards and a little noise. Cards aren't free: buy them, or earn one
-// by selling at a good profit. Richest (cash + shares at final prices) wins.
+// Ripple Market: four made-up companies, 10 rounds of secret orders. Everyone's orders hit together at the bell:
+// buying pushes a price up, selling pushes it down, and everybody trades at the pushed price, so your own push never
+// pays you. A push is hype: half of it fades at every bell and all of it is gone at the closing bell. Each round's
+// headline moves one company's real value at the bell. Everyone also has four secret moves, each once: an offshore
+// deal (+20%), a smear (-20%), an audit (everyone else who traded that company this round pays you a 25% fine) and
+// an insider tip (next round's headline, right now). Who traded what and who played what are shown at every bell.
 const { ranked, seats } = require("../rank");
-const ROUNDS = 8;
+const ROUNDS = 10;
 const CASH = 1000;
-const FIRST_MS = 45000;
+const FIRST_MS = 60000;
 const TRADE_MS = 40000;
-const REVEAL_MS = 7000;
-const HAND = 3;
-const BUST = 6;
-const CARD = 0.1;
-const EARN = 0.3; // sell at 30%+ over what you paid and you earn a card
-const COST = { hype: 70, rumor: 70, freeze: 90, tip: 110 };
+const BELL_MS = 14000;
+const STEP = 3; // shares per company per round, each way
+const MAX = 10;
+const MIN = -5; // short up to 5
+const DEAL = 0.2;
+const FINE = 0.25;
+const MOVES = ["deal", "smear", "audit", "insider"];
 const POOL = [
     ["Glowbean Coffee", "GLOW", "☕"], ["Orbitail Freight", "ORBT", "🚀"], ["Mossy Gardens", "MOSS", "🌿"], ["Pixelpine Games", "PIXL", "🕹️"],
     ["Tidewell Energy", "TIDE", "🌊"], ["Brickhen Builders", "BRIK", "🧱"], ["Honeycomb Health", "HONY", "🍯"], ["Zipwing Couriers", "ZIPW", "📦"],
     ["Fernlight Solar", "FERN", "☀️"], ["Puddle Pets", "PUDL", "🐾"], ["Copperpot Foods", "COPR", "🍲"], ["Nimbus Data", "NIMB", "☁️"],
 ];
-const COLORS = ["#3ec1ff", "#ff6b9a", "#ffd23f", "#57e389", "#c08cff"];
-const CARDS = ["hype", "rumor", "tip", "freeze"];
-// moves per round (fractions), repeated
-const PATTERNS = [
-    ["Steady climber", [0.06]],
-    ["Slow fader", [-0.05]],
-    ["Two up, one down", [0.08, 0.08, -0.13]],
-    ["Up one, down three", [0.14, -0.05, -0.05, -0.05]],
-    ["Seesaw", [0.12, -0.1]],
-    ["Big zigzag", [0.2, -0.16]],
-    ["Slow climb, then a crash", [0.07, 0.07, 0.07, -0.22]],
-    ["Dip, dip, rocket", [-0.06, -0.06, 0.2]],
-    ["Asleep, then a jump", [0, 0, 0.24]],
-    ["Wave", [0.04, 0.08, 0.04, -0.04, -0.08, -0.04]],
-    ["Stairs", [0.1, 0, 0.1, 0, -0.15]],
-    ["Heartbeat", [0, 0.15, -0.1, 0]],
-    ["Spike and slide", [0.22, -0.08, -0.06, -0.04]],
-    ["Sinker with a bounce", [-0.08, -0.08, 0.13]],
-    ["Drifter", [0.03, 0.03, -0.02]],
-    ["Double or nothing", [0.15, 0.15, -0.25]],
-];
-const FOLLOW = [
-    [1, "copies"],
-    [1.5, "copies, bigger"],
-    [0.5, "copies, smaller"],
-    [-1, "does the opposite of"],
-];
+const COLORS = ["#3ec1ff", "#ff6b9a", "#ffd23f", "#57e389"];
 const GOOD = ["{a} lands a giant new contract", "{a} unveils a surprise hit product", "{a} smashes its sales forecast", "A celebrity can't stop raving about {a}", "{a} opens fifty new locations", "{a} wins product of the year"];
 const BAD = ["Fire shuts a {a} factory", "{a}'s CEO quits without warning", "{a} recalls its best seller", "Regulators open a probe into {a}", "Hackers leak {a}'s secret plans", "{a} misses its numbers badly"];
-const PAIR = ["{a} and {b} announce a joint venture", "{a} and {b} sign a huge supply deal"];
-const SWING = ["{a} poaches {b}'s top engineers", "{a} wins the contract {b} wanted"];
-const CALM = ["A quiet day on the trading floor", "Markets hold their breath for tomorrow"];
+const SWING = ["{a} wins the contract {b} wanted", "{a} poaches {b}'s top engineers"];
 const pickOne = (rng, list) => list[Math.floor(rng() * list.length)];
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const fill = (t, a, b) => t.replace("{a}", a).replace("{b}", b);
+const impact = (n) => 0.1 / (n + 2); // per net share, as a share of value
 function shuffle(rng, list) {
     const a = list.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -63,104 +36,137 @@ function shuffle(rng, list) {
     }
     return a;
 }
-// 3-4 companies run a pattern; the rest follow one of those
-function makeMoves(rng) {
-    const pats = shuffle(rng, PATTERNS.map((_, i) => i));
-    const order = shuffle(rng, [0, 1, 2, 3, 4]);
-    const followers = rng() < 0.5 ? 1 : 2;
-    const moves = [];
-    order.forEach((co, k) => {
-        if (k < 5 - followers) moves[co] = { p: pats[k], at: Math.floor(rng() * PATTERNS[pats[k]][1].length) };
-    });
-    const leaders = order.slice(0, 5 - followers);
-    order.slice(5 - followers).forEach((co) => (moves[co] = { follow: pickOne(rng, leaders), f: Math.floor(rng() * FOLLOW.length) }));
-    return moves;
+// a headline per round: its direction and size (big or small) are public, the exact move isn't
+function makeNews(rng, cos) {
+    const out = [];
+    let prev = -1;
+    for (let r = 0; r < ROUNDS; r++) {
+        let a = Math.floor(rng() * 4);
+        if (a === prev) a = (a + 1 + Math.floor(rng() * 3)) % 4;
+        prev = a;
+        const size = (big) => (big ? 0.18 + rng() * 0.1 : 0.08 + rng() * 0.06);
+        if (rng() < 0.15) {
+            const b = (a + 1 + Math.floor(rng() * 3)) % 4;
+            out.push({ text: fill(pickOne(rng, SWING), cos[a].name, cos[b].name), eff: [{ co: a, dir: 1, big: false, v: size(false) }, { co: b, dir: -1, big: false, v: -size(false) }] });
+            continue;
+        }
+        const up = rng() < 0.55;
+        const big = rng() < 0.4;
+        out.push({ text: fill(pickOne(rng, up ? GOOD : BAD), cos[a].name), eff: [{ co: a, dir: up ? 1 : -1, big, v: (up ? 1 : -1) * size(big) }] });
+    }
+    return out;
 }
-// this round's built-in move for a pattern company
-const step = (m, round) => {
-    const seq = PATTERNS[m.p][1];
-    return seq[(m.at + round - 1) % seq.length];
-};
-const arrow = (x) => (x >= 0.15 ? "⏫" : x > 0.015 ? "🔼" : x <= -0.15 ? "⏬" : x < -0.015 ? "🔽" : "➖");
-function describe(state, co) {
-    const m = state.moves[co];
-    if (m.follow !== undefined) return state.cos[co].tick + " " + FOLLOW[m.f][1] + " " + state.cos[m.follow].tick + "'s last move";
-    return PATTERNS[m.p][0];
-}
-function makeNews(rng, cos, round) {
-    const names = cos.map((c) => c.name);
-    const r = rng();
-    const [a, b] = shuffle(rng, [0, 1, 2, 3, 4]);
-    const v = (lo, hi) => Math.round((lo + rng() * (hi - lo)) * 100) / 100;
-    if (round === 1 || r < 0.4) return { text: fill(pickOne(rng, GOOD), names[a]), eff: [{ co: a, v: v(0.08, 0.16) }] };
-    if (r < 0.75) return { text: fill(pickOne(rng, BAD), names[a]), eff: [{ co: a, v: -v(0.1, 0.2) }] };
-    if (r < 0.85) return { text: fill(pickOne(rng, PAIR), names[a], names[b]), eff: [{ co: a, v: v(0.05, 0.1) }, { co: b, v: v(0.05, 0.1) }] };
-    if (r < 0.95) return { text: fill(pickOne(rng, SWING), names[a], names[b]), eff: [{ co: a, v: v(0.06, 0.12) }, { co: b, v: -v(0.08, 0.14) }] };
-    return { text: pickOne(rng, CALM), eff: [] };
-}
-const worth = (state, s) => state.cash[s] + state.hold[s].reduce((t, q, c) => t + q * state.price[c], 0);
-function giveCard(state, s, rng, why) {
-    if (state.hands[s].length >= HAND) return null;
-    const type = pickOne(rng, CARDS);
-    state.hands[s].push({ type, used: false, why });
-    return type;
-}
+const hint = (x) => (x ? { text: x.text, eff: x.eff.map((e) => ({ co: e.co, dir: e.dir, big: e.big })) } : null);
+const worth = (state, s, price = state.price) => state.cash[s] + state.pos[s].reduce((t, q, c) => t + q * price[c], 0);
+const priceOf = (v, h) => Math.max(1, Math.round(v + h));
+
 function startRound(state, ctx) {
     state.round++;
     state.phase = "trade";
     state.deadline = ctx.now() + (state.round === 1 ? FIRST_MS : TRADE_MS);
     state.ready = state.cash.map(() => false);
-    state.net = [0, 0, 0, 0, 0];
-    state.played = state.cash.map(() => null);
-    // used cards leave your hand at the start of the next round
-    state.hands = state.hands.map((h) => h.filter((c) => !c.used));
+    state.order = state.cash.map(() => [0, 0, 0, 0]);
+    state.play = state.cash.map(() => null);
     const round = state.round;
     ctx.later(state.deadline - ctx.now(), () => {
-        if (state.round === round && state.phase === "trade") resolve(state, ctx);
+        if (state.round === round && state.phase === "trade") bell(state, ctx);
     });
 }
-function resolve(state, ctx) {
-    const n = state.cash.length;
-    const total = state.net.map((x) => 0.12 * Math.tanh(x / (n * 150) / 2.5));
-    const frozen = [false, false, false, false, false];
-    const cards = [];
-    state.played.forEach((p) => {
-        if (!p) return;
-        cards.push({ type: p.type, co: p.type === "tip" ? null : p.co });
-        if (p.type === "hype") total[p.co] += CARD;
-        if (p.type === "rumor") total[p.co] -= CARD;
-        if (p.type === "freeze") frozen[p.co] = true;
-    });
-    const news = state.news[state.round - 1];
-    news.eff.forEach((e) => (total[e.co] += e.v));
-    // patterns first, then the followers copy their leader's last move
-    const built = state.moves.map((m) => (m.follow === undefined ? step(m, state.round) : 0));
-    state.moves.forEach((m, i) => {
-        if (m.follow !== undefined) built[i] = FOLLOW[m.f][0] * (state.lastMove[m.follow] || 0);
-    });
+function bell(state, ctx) {
+    const n = state.n;
     const from = state.price.slice();
-    state.price = state.price.map((p, i) => {
-        if (!p || frozen[i]) return p;
-        const np = Math.round(p * (1 + clamp(built[i] + total[i] + (ctx.rng() - 0.5) * 0.03, -0.5, 0.6)));
-        return np < BUST ? 0 : np;
+    const before = seats(n).map((s) => worth(state, s));
+    // everyone's orders push the price together, then everyone trades at it
+    const flow = [0, 0, 0, 0];
+    state.order.forEach((o) => o.forEach((q, c) => (flow[c] += q)));
+    state.hype = state.hype.map((h, c) => h + state.val[c] * impact(n) * flow[c]);
+    const clear = state.val.map((v, c) => priceOf(v, state.hype[c]));
+    const fills = state.order.map(() => [0, 0, 0, 0]);
+    // sales first, so their cash can pay for buys; a buy you can't afford at the bell price fills what it can
+    state.order.forEach((o, s) => o.forEach((q, c) => {
+        if (q >= 0) return;
+        const q2 = Math.max(q, MIN - state.pos[s][c]);
+        fills[s][c] = q2;
+        state.pos[s][c] += q2;
+        state.cash[s] -= q2 * clear[c];
+    }));
+    state.order.forEach((o, s) => o.forEach((q, c) => {
+        if (q <= 0) return;
+        const q2 = Math.max(0, Math.min(q, MAX - state.pos[s][c], Math.floor(state.cash[s] / clear[c])));
+        fills[s][c] = q2;
+        state.pos[s][c] += q2;
+        state.cash[s] -= q2 * clear[c];
+    }));
+    const plays = [];
+    state.play.forEach((p, s) => {
+        if (!p) return;
+        state.used[s][p.type] = true;
+        plays.push({ seat: s, type: p.type, co: p.type === "insider" ? null : p.co });
     });
-    state.lastMove = state.price.map((p, i) => (from[i] ? p / from[i] - 1 : 0));
-    state.price.forEach((p, i) => state.hist[i].push(p));
-    state.last = { round: state.round, from, to: state.price.slice(), frozen, cards: shuffle(ctx.rng, cards), news: news.text };
-    state.phase = "reveal";
-    state.deadline = ctx.now() + REVEAL_MS;
+    // audits: everyone else who traded that company at this bell pays one fine, split between its auditors
+    const fines = [];
+    [0, 1, 2, 3].forEach((co) => {
+        const by = plays.filter((p) => p.type === "audit" && p.co === co).map((p) => p.seat);
+        seats(n).forEach((s) => {
+            const q = fills[s][co];
+            const to = by.filter((a) => a !== s);
+            if (!q || !to.length) return;
+            const amt = Math.round((Math.abs(q) * clear[co] * FINE) / to.length);
+            to.forEach((a) => {
+                state.cash[s] -= amt;
+                state.cash[a] += amt;
+                fines.push({ by: a, co, seat: s, amt });
+            });
+        });
+    });
+    // the headline, offshore deals and smears move real value; half the hype fades (all of it at the closing bell)
+    const news = state.news[state.round - 1];
+    const move = [0, 0, 0, 0];
+    news.eff.forEach((e) => (move[e.co] += e.v));
+    plays.forEach((p) => {
+        if (p.type === "deal") move[p.co] += DEAL;
+        if (p.type === "smear") move[p.co] -= DEAL;
+    });
+    const last = state.round >= ROUNDS;
+    state.val = state.val.map((v, c) => {
+        const m = Math.max(0.3, 1 + move[c] + (ctx.rng() - 0.5) * 0.04);
+        state.hype[c] = last ? 0 : (state.hype[c] * m) / 2;
+        return Math.max(5, v * m);
+    });
+    state.price = state.val.map((v, c) => priceOf(v, state.hype[c]));
+    state.price.forEach((p, c) => state.hist[c].push(p));
+    const after = seats(n).map((s) => worth(state, s));
+    after.forEach((w, s) => state.worthHist[s].push(w));
+    state.last = {
+        round: state.round, from, clear, to: state.price.slice(), flow, fills, plays, fines, final: last,
+        news: { text: news.text, eff: news.eff.map((e) => ({ co: e.co, v: Math.round(e.v * 100) })) },
+        move: move.map((m) => Math.round(m * 100)),
+        gain: after.map((w, s) => w - before[s]),
+    };
+    state.log.push({ round: state.round, plays, fines, gain: state.last.gain });
+    state.phase = "bell";
+    state.deadline = ctx.now() + BELL_MS;
     const round = state.round;
-    ctx.later(REVEAL_MS, () => {
-        if (state.round !== round || state.phase !== "reveal") return;
-        if (state.round >= ROUNDS) state.phase = "done";
+    ctx.later(BELL_MS, () => {
+        if (state.round !== round || state.phase !== "bell") return;
+        if (last) state.phase = "done";
         else startRound(state, ctx);
     });
 }
-function bigTrades(state) {
-    return state.trades
-        .filter((t) => t.qty)
-        .sort((a, b) => Math.abs(b.qty * b.price) - Math.abs(a.qty * a.price))
-        .slice(0, 5);
+// the end: the biggest bell for someone, the worst one, the best audit
+function moments(state) {
+    const out = [];
+    state.log.forEach((l) => {
+        l.gain.forEach((g, s) => out.push({ kind: g >= 0 ? "gain" : "loss", seat: s, amt: g, round: l.round }));
+        const byAudit = {};
+        l.fines.forEach((f) => (byAudit[f.by + ":" + f.co] = (byAudit[f.by + ":" + f.co] || 0) + f.amt));
+        Object.keys(byAudit).forEach((k) => {
+            const [s, co] = k.split(":").map(Number);
+            out.push({ kind: "audit", seat: s, co, amt: byAudit[k], round: l.round });
+        });
+    });
+    const best = (kind, sign = 1) => out.filter((m) => m.kind === kind).sort((a, b) => sign * (b.amt - a.amt))[0];
+    return [best("gain"), best("loss", -1), best("audit")].filter(Boolean);
 }
 function pub(state) {
     const done = state.phase === "done";
@@ -171,16 +177,20 @@ function pub(state) {
         deadline: state.deadline,
         companies: state.cos,
         price: state.price,
+        hype: state.price.map((p, c) => p - Math.round(state.val[c])),
         hist: state.hist,
-        news: state.news[state.round - 1].text,
-        newsLog: state.news.slice(0, state.round).map((x) => x.text),
-        worth: seats(state.cash.length).map((s) => worth(state, s)),
+        news: hint(state.news[state.round - 1]),
+        newsLog: state.log.map((l, k) => ({ text: state.news[k].text, eff: state.news[k].eff.map((e) => ({ co: e.co, v: Math.round(e.v * 100) })) })),
+        cash: state.cash,
+        pos: state.pos,
+        left: state.used.map((u) => MOVES.filter((m) => !u[m])),
+        worth: seats(state.n).map((s) => worth(state, s)),
+        worthHist: state.worthHist,
         ready: state.ready,
         last: state.last,
         cash0: CASH,
-        costs: COST,
-        patterns: done ? state.cos.map((c, i) => ({ co: i, text: describe(state, i), seq: state.moves[i].follow === undefined ? PATTERNS[state.moves[i].p][1].map(arrow).join(" ") : null })) : null,
-        big: done ? bigTrades(state) : null,
+        rules: { step: STEP, max: MAX, min: MIN, deal: DEAL * 100, fine: FINE * 100, impact: impact(state.n) },
+        moments: done ? moments(state) : null,
     };
 }
 module.exports = {
@@ -189,23 +199,25 @@ module.exports = {
     kind: "sim",
     quick: false,
     players: [2, 8],
-    PATTERNS,
+    MOVES,
+    impact,
     init({ rng, ctx, players = 2 }) {
-        const cos = shuffle(rng, POOL).slice(0, 5).map(([name, tick, icon], i) => ({ name, tick, icon, color: COLORS[i] }));
-        const price = cos.map(() => 40 + Math.floor(rng() * 81));
+        const cos = shuffle(rng, POOL).slice(0, 4).map(([name, tick, icon], i) => ({ name, tick, icon, color: COLORS[i] }));
+        const val = cos.map(() => 40 + Math.floor(rng() * 81));
         const state = {
+            n: players,
             cos,
-            price,
-            hist: price.map((p) => [p]),
-            moves: makeMoves(rng),
-            lastMove: [0, 0, 0, 0, 0],
-            news: Array.from({ length: ROUNDS }, (_, r) => makeNews(rng, cos, r + 1)),
+            val,
+            hype: [0, 0, 0, 0],
+            price: val.slice(),
+            hist: val.map((p) => [p]),
+            news: makeNews(rng, cos),
             cash: new Array(players).fill(CASH),
-            hold: seats(players).map(() => [0, 0, 0, 0, 0]),
-            paid: seats(players).map(() => [0, 0, 0, 0, 0]),
-            hands: seats(players).map(() => []),
-            tips: seats(players).map(() => []),
-            trades: [],
+            pos: Array.from({ length: players }, () => [0, 0, 0, 0]),
+            used: Array.from({ length: players }, () => ({})),
+            tips: Array.from({ length: players }, () => []),
+            worthHist: Array.from({ length: players }, () => [CASH]),
+            log: [],
             round: 0,
             last: null,
         };
@@ -214,86 +226,57 @@ module.exports = {
     },
     view(state, seat) {
         const v = pub(state);
-        v.me = { cash: state.cash[seat], hold: state.hold[seat], paid: state.paid[seat], hand: state.hands[seat], played: state.played[seat], tips: state.tips[seat], earned: state.earned && state.earned[seat] };
+        v.me = { order: state.order[seat], play: state.play[seat], tips: state.tips[seat] };
         return v;
     },
     tv(state) {
         return pub(state);
     },
     move(state, seat, p, ctx) {
-        if (state.phase !== "trade") return { error: "Trading is closed." };
+        if (state.phase !== "trade") return { error: "Wait for the next round." };
         if (!p || typeof p !== "object") return { error: "Bad move." };
         const co = p.co;
-        const okCo = Number.isInteger(co) && co >= 0 && co < 5;
+        const okCo = Number.isInteger(co) && co >= 0 && co < 4;
         if (p.act === "ready") {
             state.ready[seat] = p.on !== false;
-            if (state.ready.every(Boolean)) resolve(state, ctx);
+            if (state.ready.every(Boolean)) bell(state, ctx);
             return { ok: true };
         }
-        if (state.ready[seat]) return { error: "You're marked ready. Undo it to trade." };
-        if (p.act === "trade") {
-            const qty = p.qty;
-            if (!okCo || !Number.isInteger(qty) || qty === 0 || Math.abs(qty) > 100000) return { error: "Pick a company and an amount." };
-            const price = state.price[co];
-            if (!price) return { error: state.cos[co].name + " went bust." };
-            if (qty > 0 && qty * price > state.cash[seat]) return { error: "Not enough cash." };
-            if (qty < 0 && -qty > state.hold[seat][co]) return { error: "You don't have that many shares." };
-            const have = state.hold[seat][co];
-            const avg = have ? state.paid[seat][co] / have : 0;
-            state.cash[seat] -= qty * price;
-            state.hold[seat][co] += qty;
-            if (qty > 0) state.paid[seat][co] += qty * price;
-            else state.paid[seat][co] = avg * state.hold[seat][co];
-            state.net[co] += qty * price;
-            const t = state.trades.find((x) => x.seat === seat && x.co === co && x.round === state.round);
-            if (t) t.qty += qty;
-            else state.trades.push({ seat, co, qty, price, round: state.round });
-            // a good sale earns a card
-            if (qty < 0 && avg && price >= avg * (1 + EARN) && -qty * (price - avg) >= 50) {
-                const got = giveCard(state, seat, ctx.rng, "earned");
-                if (got) {
-                    state.earned = state.earned || state.cash.map(() => null);
-                    state.earned[seat] = { type: got, round: state.round, co };
-                }
+        if (state.ready[seat]) return { error: "You're marked ready. Undo it to change your orders." };
+        if (p.act === "order") {
+            const q = p.qty;
+            if (!okCo || !Number.isInteger(q) || Math.abs(q) > STEP) return { error: "Orders are up to " + STEP + " shares a round." };
+            const to = state.pos[seat][co] + q;
+            if (to > MAX) return { error: "You can own at most " + MAX + " shares of a company." };
+            if (to < MIN) return { error: "You can short at most " + -MIN + " shares of a company." };
+            state.order[seat][co] = q;
+            return { ok: true };
+        }
+        if (p.act === "play") {
+            if (state.play[seat] && state.play[seat].type === "insider") return { error: "You've already read your insider tip this round." };
+            if (p.type === null || p.type === undefined) {
+                state.play[seat] = null;
+                return { ok: true };
             }
-            return { ok: true };
-        }
-        if (p.act === "buycard") {
-            const type = p.type;
-            if (!COST[type]) return { error: "Pick a card to buy." };
-            if (state.hands[seat].length >= HAND) return { error: "Your hand is full (" + HAND + " cards)." };
-            if (state.cash[seat] < COST[type]) return { error: "Not enough cash." };
-            state.cash[seat] -= COST[type];
-            state.hands[seat].push({ type, used: false, why: "bought" });
-            return { ok: true };
-        }
-        if (p.act === "card") {
-            const card = state.hands[seat][p.i];
-            if (!Number.isInteger(p.i) || !card || card.used) return { error: "You don't have that card." };
-            if (state.played[seat]) return { error: "One card per round." };
-            if (!okCo || !state.price[co]) return { error: "Pick a company for that card." };
-            card.used = true;
-            state.played[seat] = { type: card.type, co };
-            if (card.type === "tip") {
-                const m = state.moves[co];
-                let text;
-                if (m.follow !== undefined) text = describe(state, co);
-                else {
-                    const next = [0, 1, 2].map((k) => step(m, state.round + k));
-                    text = "Its next 3 moves without news: " + next.map(arrow).join(" ");
-                }
-                state.tips[seat] = state.tips[seat].filter((t) => t.co !== co).concat({ co, text, round: state.round });
+            if (!MOVES.includes(p.type)) return { error: "Pick a move." };
+            if (state.used[seat][p.type]) return { error: "You've used that move." };
+            if (p.type === "insider") {
+                if (state.round >= ROUNDS) return { error: "There's no news after the last round." };
+                // read on the spot, so it can still change this round's orders; the others see it at the bell
+                state.play[seat] = { type: "insider", co: null };
+                state.tips[seat].push({ round: state.round + 1, ...hint(state.news[state.round]) });
+                return { ok: true };
             }
+            if (!okCo) return { error: "Pick a company for that move." };
+            state.play[seat] = { type: p.type, co };
             return { ok: true };
         }
         return { error: "Bad move." };
     },
     result(state) {
         if (state.phase !== "done") return null;
-        const w = seats(state.cash.length).map((s) => worth(state, s));
+        const w = seats(state.n).map((s) => worth(state, s));
         const best = Math.max(...w);
-        const bust = state.cos.filter((c, i) => !state.price[i]).map((c) => c.tick);
-        const text = "Richest ended on " + best.toLocaleString("en-US") + " from " + CASH.toLocaleString("en-US") + (bust.length ? " · " + bust.join(", ") + " went bust" : "");
-        return ranked(w, "high", text);
+        return ranked(w, "high", "Richest closed on " + best.toLocaleString("en-US") + " from " + CASH.toLocaleString("en-US"));
     },
 };

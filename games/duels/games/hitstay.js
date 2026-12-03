@@ -1,8 +1,8 @@
 // Hit, Stay: a card-and-betting game. Each hand everyone antes, an 8-sided die (5–12) rolls the limit, and everyone gets
 // three face-down cards from a 35-card deck (−1 to 7) and turns one face up. Bet (call, raise up to the smallest stack
 // still in, or fold), then take turns to hit (one more card, face up) or stay, bet again, and show down: closest to the
-// limit without going over takes the pot. More cards breaks a tie, then the pot is split; if everyone busts it's chopped
-// back. After a hand anyone whose cards stayed hidden may show them. Out of chips and you're out; last one with chips wins.
+// limit without going over takes the pot (if everyone busts, the lowest total does). More cards breaks a tie, then the
+// pot is split. After a hand anyone whose cards stayed hidden may show them. Out of chips and you're out; last one with chips wins.
 const { seats, ranked } = require("../rank");
 
 // the house rules, all in one place
@@ -212,29 +212,24 @@ function showdown(state, ctx) {
     who.forEach((s) => (state.shown[s] = state.chose[s] = true));
     const rows = who.map((s) => ({ s, total: sum(state.cards[s]), count: state.cards[s].length, bust: sum(state.cards[s]) > state.limit }));
     const safe = rows.filter((r) => !r.bust);
-    let win;
-    let how;
-    if (!safe.length) {
-        win = who;
-        how = "chop";
-    } else {
-        const best = Math.max(...safe.map((r) => r.total));
-        const top = safe.filter((r) => r.total === best);
-        const most = Math.max(...top.map((r) => r.count));
-        win = top.filter((r) => r.count === most).map((r) => r.s);
-        how = win.length > 1 ? "split" : top.length > 1 ? "cards" : "best";
-    }
+    // everyone bust: the lowest total is the closest to the limit
+    const pool = safe.length ? safe : rows;
+    const best = safe.length ? Math.max(...safe.map((r) => r.total)) : Math.min(...rows.map((r) => r.total));
+    const top = pool.filter((r) => r.total === best);
+    const most = Math.max(...top.map((r) => r.count));
+    const win = top.filter((r) => r.count === most).map((r) => r.s);
+    const how = win.length > 1 ? "split" : top.length > 1 ? "cards" : safe.length ? "best" : "closest";
     const pot = state.pot;
     const got = share(state, win);
     rows.forEach((r) => {
-        r.win = win.includes(r.s) && how !== "chop";
+        r.win = win.includes(r.s);
         r.got = got[r.s];
     });
     rows.sort((a, b) => (a.bust - b.bust) || (a.bust ? a.total - b.total : b.total - a.total) || b.count - a.count);
     state.show = { k: ++state.seq, how, limit: state.limit, pot, rows };
-    if (how === "chop") note(state, -1, "Everyone bust! The pot of " + pot + " is chopped back", { good: true });
-    else if (how === "split") win.forEach((s) => note(state, s, "split the pot: +" + got[s], { good: true }));
-    else note(state, win[0], "won " + pot + " with " + rows[0].total + (how === "cards" ? " (more cards breaks the tie)" : ""), { good: true });
+    if (!safe.length) note(state, -1, "Everyone bust! Closest to " + state.limit + " wins");
+    if (how === "split") win.forEach((s) => note(state, s, "split the pot: +" + got[s], { good: true }));
+    else note(state, win[0], "won " + pot + " with " + best + (how === "cards" ? " (more cards breaks the tie)" : ""), { good: true });
     afterHand(state, ctx);
     return null;
 }
