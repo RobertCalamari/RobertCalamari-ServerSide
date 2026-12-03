@@ -948,7 +948,7 @@ function rippleBot(v, k) {
     return null;
 }
 
-// casino: a gambler with a bankroll plan. Hard bets small and smart, easy chases
+// casino: a gambler with a bankroll plan. Hard bets small and smart and follows the Hot Table, easy chases. Out of chips: heckles
 const bj = (cards) => {
     let t = 0;
     let aces = 0;
@@ -997,23 +997,45 @@ function casinoBot(v, k) {
     const st = k.state;
     const s = k.seat;
     const wait = think(k, [1800, 4000], [1200, 2600]);
-    if (st.phase === "setup") return s === 0 ? { move: { act: "begin", cfg: { play: 60, rounds: 4 } }, wait: 3000 } : null;
     if (st.paused && st.paused[s]) return { move: { act: "unpause" }, wait: r(k, 3000, 6000) };
-    if (st.phase === "shop") return st.shopDone[s] ? null : { move: { act: "ready" }, wait: r(k, 4000, 9000) };
-    if (st.phase === "resolve") return st.resolveDone[s] ? null : { move: { act: "ready" }, wait: r(k, 5000, 9000) };
-    if (st.phase !== "play") return null;
+    const others = range(k.n).filter((x) => x !== s);
+    const lead = others.slice().sort((a, b) => st.chips[b] - st.owed[b] - (st.chips[a] - st.owed[a]))[0];
+    if (st.phase === "shop") {
+        if (st.shopDone[s]) return null;
+        // knocked out: heckle the leader. Still in: maybe a cheap drink, maybe chip in for a friend who's out
+        if (st.out[s]) return st.heckle[s] && lead !== undefined ? { move: { act: "heckle", to: lead, n: st.heckle[s] }, wait: r(k, 2000, 5000) } : { move: { act: "ready" }, wait: r(k, 1500, 4000) };
+        const broke = others.find((o) => st.out[o] && st.pile[o] < 40);
+        if (broke !== undefined && st.chips[s] > 200 && k.mem.gave !== st.round) {
+            k.mem.gave = st.round;
+            return { move: { act: "donate", to: broke, amount: Math.min(40 - st.pile[broke], 20) }, wait: r(k, 2000, 4000) };
+        }
+        if (lead !== undefined && k.mem.shop !== st.round && st.chips[s] > 60) {
+            k.mem.shop = st.round;
+            return { moves: [{ act: "buy", item: k.rng() < 0.5 ? "sip" : "table", to: lead }, { act: "ready" }], wait: r(k, 4000, 9000) };
+        }
+        return { move: { act: "ready" }, wait: r(k, 4000, 9000) };
+    }
+    if (st.phase === "resolve") return st.resolveDone[s] || k.now() < st.showEnd ? null : { move: { act: "ready" }, wait: r(k, 3000, 7000) };
+    if (st.phase === "finale") {
+        const f = st.fin;
+        if (f.step !== "pick" || !f.who.includes(s) || f.picks[s]) return null;
+        const c = st.chips[s];
+        return { move: { act: "stake", amount: k.level === "hard" ? Math.ceil(c / 4) : Math.ceil(c / 2), pick: k.level === "hard" ? "safe" : pick(k, ["safe", "risky", "jackpot"]) }, wait: r(k, 3000, 9000) };
+    }
+    if (st.phase !== "play" || st.out[s]) return null;
     const chips = st.chips[s];
     const riding = Object.values(st.tables || {}).some((t) => t.bets && t.bets[s]);
     const x = st.sess[s];
     if (x) return { move: casinoHand(x, k), wait: r(k, 900, 1800) };
     delete k.mem.stop;
-    if (chips < 5 && !riding) return { move: { act: "rebuy" }, wait };
     if (riding) return null;
     const C = require("./casino/games").GAMES;
     const at = st.at[s];
     // new table now and then (or when this one closed)
     if (!at || !st.open.includes(at) || k.rng() < 0.18) {
         const opts = st.open.filter((g) => C[g] && g !== at && !(g === st.hot && st.now && st.now.ban && st.now.ban.includes(s)));
+        // hard bots head for the Hot Table
+        if (k.level === "hard" && st.hot && opts.includes(st.hot)) return { move: { act: "sit", g: st.hot }, wait };
         if (!opts.length) return null;
         return { move: { act: "sit", g: pick(k, opts) }, wait };
     }

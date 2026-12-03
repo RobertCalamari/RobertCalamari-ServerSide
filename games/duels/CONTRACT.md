@@ -40,7 +40,9 @@ module.exports = {
 - `{ ok: true, quiet: true }` from `move` skips the broadcast (use for no-op updates).
 - Start options: the host may send `duel:start { game, options }`. Only keys the game declares in `options` reach
   `init({ options })`, each one of its listed values (anything else gets the default). Rematch keeps them; gauntlets use
-  defaults. Game Night shows a "⏱ Timer" toggle for games that declare `timer`.
+  defaults. Game Night shows a "⏱ Timer" toggle for games that declare `timer`, a − / + rounds stepper for `rounds`
+  (a list of numbers) and a "🔔 Last Call finale" toggle for `finale` (`[false, true]`). `init` gets `ctx`, so a game with no
+  setup step of its own can start its first round (and its timers) straight away.
 - In `move`, `ctx.host` is true when the mover is the room host (either player in a duel).
 - `ctx.later(ms, fn)` runs `fn(now)` later; afterwards the room re-checks `result` and broadcasts. Timers of a finished or
   cancelled match are dropped. `ctx.now()` = `Date.now()`. `ctx.rng()` = seeded `[0,1)`.

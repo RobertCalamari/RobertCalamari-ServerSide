@@ -1,6 +1,8 @@
 // Last Call Casino: the house games, each played by one person at a time against the house.
 // "instant" games settle the moment you bet. The rest open a hand/board that you play out with more moves.
 // A result is a return multiplier on the bet: 0 = lost it, 1 = money back, below 0 = you lose extra (wheel, slots).
+// Nothing pays more than CAP (50×) the bet; the pay tables are set so each game still returns about 90%.
+const CAP = 50;
 const r2 = (x) => Math.floor(x * 100) / 100;
 const pickW = (rng, weights) => {
     let x = rng() * weights.reduce((a, b) => a + b, 0);
@@ -55,14 +57,14 @@ const RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
 const PLINKO = {
     low: [10, 3, 1.6, 1.4, 1.1, 1, 0.5, 1, 1.1, 1.4, 1.6, 3, 10],
     med: [25, 8, 3, 1.8, 1.2, 0.7, 0.3, 0.7, 1.2, 1.8, 3, 8, 25],
-    high: [140, 25, 7, 2, 0.6, 0.3, 0.2, 0.3, 0.6, 2, 7, 25, 140],
+    high: [50, 33, 7, 2, 0.6, 0.3, 0.2, 0.3, 0.6, 2, 7, 33, 50],
 };
 // money wheel: 40 slots, some take extra off you (−1× = lose your bet plus the same again)
 const WHEEL = [0, 1.5, 0, 2, -1, 0, 0.5, 3, 0, 1.5, 0, 2, 0, -2, 0.5, 1.5, 0, 5, 0, 2, -1, 0, 1.5, 0, 0.5, 3, 0, 2, 0, -1, 0.5, 10, 0, 1.5, 0, 2, -2, 0.5, 3, -1];
-// slots: 💀 bites. Three of a kind pays big, any two (not skulls) gives some back
+// slots: 💀 bites. Three of a kind pays up to 50×, any two (not skulls) gives some back
 const SLOTS = ["🍒", "🍋", "🔔", "🍀", "💎", "7️⃣", "💀"];
 const SLOT_W = [6, 5, 4, 3, 2, 1, 3];
-const SLOT_3 = [8, 15, 30, 60, 150, 400, -3];
+const SLOT_3 = [10, 20, 40, 45, 50, 50, -3];
 function slotPay(r) {
     const skulls = r.filter((x) => x === 6).length;
     if (skulls === 3) return SLOT_3[6];
@@ -78,30 +80,30 @@ const HORSES = [
 ];
 const HORSE_PAY = HORSES.map((h) => r2(0.94 / h.p));
 const MINES = [1, 3, 5, 10];
-// Pack Rip: 5 cards a pack from the Barfly set. Each card is worth a share of the pack price; the Golden Last Call is ~1 in 5,000 cards
+// Pack Rip: 5 cards a pack from the Barfly set. Each card is worth a share of the pack price; the Golden Last Call (~1 in 5,000 cards) pays the 50× cap
 const PACK = [
-    { tier: "Common", p: 0.7068, pay: 0.04, cards: [["Foam Pup", "🐶"], ["Bottle Imp", "👺"], ["Coaster Crab", "🦀"], ["Ice Cube Newt", "🦎"], ["Lime Sprite", "🍋"]] },
-    { tier: "Uncommon", p: 0.22, pay: 0.12, cards: [["Hops Hare", "🐇"], ["Shaker Owl", "🦉"], ["Tap Toad", "🐸"]] },
-    { tier: "Rare", p: 0.06, pay: 0.6, cards: [["Barrel Bear", "🐻"], ["Whiskey Wyrm", "🐉"]] },
-    { tier: "Holo", p: 0.013, pay: 3, cards: [["Neon Phoenix", "🔥"], ["Midnight Kraken", "🐙"]] },
-    { tier: "Golden", p: 0.0002, pay: 250, cards: [["Golden Last Call", "👑"]] },
+    { tier: "Common", p: 0.7068, pay: 0.05, cards: [["Foam Pup", "🐶"], ["Bottle Imp", "👺"], ["Coaster Crab", "🦀"], ["Ice Cube Newt", "🦎"], ["Lime Sprite", "🍋"]] },
+    { tier: "Uncommon", p: 0.22, pay: 0.16, cards: [["Hops Hare", "🐇"], ["Shaker Owl", "🦉"], ["Tap Toad", "🐸"]] },
+    { tier: "Rare", p: 0.06, pay: 0.8, cards: [["Barrel Bear", "🐻"], ["Whiskey Wyrm", "🐉"]] },
+    { tier: "Holo", p: 0.013, pay: 4, cards: [["Neon Phoenix", "🔥"], ["Midnight Kraken", "🐙"]] },
+    { tier: "Golden", p: 0.0002, pay: 50, cards: [["Golden Last Call", "👑"]] },
 ];
-// Loot Cases: one item per case. The ★ Golden Keg is 1 in 2,000
+// Loot Cases: one item per case. The ★ Golden Keg (1 in 2,000) pays the 50× cap
 const CASE = [
-    { tier: "Worn", p: 0.72, pay: 0.2, items: ["Rusty Bottle Opener", "Soggy Coaster", "Bent Straw"] },
-    { tier: "Fine", p: 0.2, pay: 0.8, items: ["Foam Finger", "Pub Darts", "Lucky Lighter"] },
-    { tier: "Rare", p: 0.055, pay: 3, items: ["Neon Beer Sign", "Brass Tap Handle"] },
-    { tier: "Epic", p: 0.02, pay: 8, items: ["Crystal Decanter", "Velvet Jukebox"] },
-    { tier: "Legend", p: 0.0045, pay: 25, items: ["Diamond Shaker"] },
-    { tier: "Gold", p: 0.0005, pay: 300, items: ["★ Golden Keg"] },
+    { tier: "Worn", p: 0.72, pay: 0.23, items: ["Rusty Bottle Opener", "Soggy Coaster", "Bent Straw"] },
+    { tier: "Fine", p: 0.2, pay: 0.95, items: ["Foam Finger", "Pub Darts", "Lucky Lighter"] },
+    { tier: "Rare", p: 0.055, pay: 3.5, items: ["Neon Beer Sign", "Brass Tap Handle"] },
+    { tier: "Epic", p: 0.02, pay: 9.5, items: ["Crystal Decanter", "Velvet Jukebox"] },
+    { tier: "Legend", p: 0.0045, pay: 30, items: ["Diamond Shaker"] },
+    { tier: "Gold", p: 0.0005, pay: 50, items: ["★ Golden Keg"] },
 ];
-// Scratch-offs: match three prizes on a 3x3 ticket. 1,000× is 1 in 10,000
+// Scratch-offs: match three prizes on a 3x3 ticket. 50× is 1 in 10,000
 const SCRATCH = [
-    { pay: 1, p: 0.14 }, { pay: 2, p: 0.06 }, { pay: 5, p: 0.035 }, { pay: 25, p: 0.008 }, { pay: 100, p: 0.0015 }, { pay: 1000, p: 0.0001 },
+    { pay: 1, p: 0.14 }, { pay: 3, p: 0.06 }, { pay: 8, p: 0.035 }, { pay: 30, p: 0.008 }, { pay: 40, p: 0.0015 }, { pay: 50, p: 0.0001 },
 ];
 const SCRATCH_SYMS = ["🍺", "🍷", "🥃", "🍸", "🍾", "💰"];
-// Keno: 40 numbers, 10 drawn. KENO[picks][hits] = return. Every pick count returns ~90%; the top prize is capped at 10,000×
-const KENO = {"1":{"1":3.6},"2":{"1":0.7,"2":11},"3":{"2":1.9,"3":53},"4":{"2":0.6,"3":7.4,"4":210},"5":{"3":1.5,"4":30,"5":1280},"6":{"3":0.5,"4":6.8,"5":140,"6":7280},"7":{"4":2.4,"5":46,"6":1350,"7":10000},"8":{"4":0.9,"5":12,"6":230,"7":8460,"8":10000},"9":{"5":4.4,"6":88,"7":2430,"8":10000,"9":10000},"10":{"5":2.1,"6":32,"7":630,"8":10000,"9":10000,"10":10000}};
+// Keno: 40 numbers, 10 drawn. KENO[picks][hits] = return. Every pick count returns ~90%; the top prize is the 50× cap
+const KENO = {"1":{"1":3.6},"2":{"1":0.7,"2":11},"3":{"2":2.1,"3":50},"4":{"2":1.1,"3":13.8,"4":50},"5":{"2":0.9,"3":4.7,"4":24,"5":50},"6":{"3":3.2,"4":16,"5":50,"6":50},"7":{"3":1.6,"4":7.9,"5":40,"6":50,"7":50},"8":{"4":5.9,"5":29,"6":50,"7":50,"8":50},"9":{"4":3.1,"5":15,"6":50,"7":50,"8":50,"9":50},"10":{"5":12,"6":50,"7":50,"8":50,"9":50,"10":50}};
 // Video Poker, Jacks or Better (9/6)
 const VP = [["Royal flush", 800], ["Straight flush", 50], ["Four of a kind", 25], ["Full house", 9], ["Flush", 6], ["Straight", 4], ["Three of a kind", 3], ["Two pair", 2], ["Jacks or better", 1]];
 function vpHand(cards) {
@@ -123,10 +125,10 @@ function vpHand(cards) {
 }
 const TOWER = { easy: 4, med: 3, hard: 2 }; // doors per floor, one is a trap
 const TOWER_FLOORS = 8;
-const towerMult = (doors, floors) => (floors ? r2(0.97 * Math.pow(doors / (doors - 1), floors)) : 1);
+const towerMult = (doors, floors) => (floors ? Math.min(CAP, r2(0.97 * Math.pow(doors / (doors - 1), floors))) : 1);
 const ROAD = { easy: 0.08, med: 0.16, hard: 0.3 }; // chance each lane gets you
 const ROAD_LANES = 12;
-const roadMult = (p, lanes) => (lanes ? r2(0.97 / Math.pow(1 - p, lanes)) : 1);
+const roadMult = (p, lanes) => (lanes ? Math.min(CAP, r2(0.97 / Math.pow(1 - p, lanes))) : 1);
 // Jackpot Slots: 🏆🏆🏆 wins the progressive pot (about 1 in 20,000 spins)
 const JP_SYMS = ["🍒", "🔔", "⭐", "💎", "🏆"];
 const JP_W = [40, 30, 18, 8.3, 3.7];
@@ -140,7 +142,7 @@ const CRASH_K = 0.00008; // multiplier = e^(k * ms): 2× at ~8.7s, 10× at ~29s
 const minesMult = (k, safe) => {
     let m = 0.98;
     for (let j = 0; j < safe; j++) m *= (25 - j) / (25 - k - j);
-    return safe ? r2(m) : 1;
+    return safe ? Math.min(CAP, r2(m)) : 1;
 };
 const hiloP = (r, dir) => (dir === "hi" ? (12 - r + 1) / 13 : (r + 1) / 13);
 const hiloMult = (r, dir) => 0.99 / hiloP(r, dir);
@@ -159,7 +161,7 @@ const GAMES = {
     },
     limbo: {
         name: "Limbo", icon: "🚀", kind: "instant", blurb: "Pick a target. If the rocket flies at least that high, you get it.",
-        sel: (s) => (typeof s === "number" && s >= 1.1 && s <= 1000 ? r2(s) : null),
+        sel: (s) => (typeof s === "number" && s >= 1.1 && s <= 50 ? r2(s) : null),
         run(rng, s) {
             const res = Math.min(10000, Math.max(1, r2(0.97 / (1 - rng()))));
             return { out: { res }, mult: res >= s ? s : 0, text: "Flew " + res + "×" };
@@ -367,7 +369,7 @@ const GAMES = {
     // ---------- played out: start(rng, sel) -> session; act(s, m, rng) -> session (sets done + mult) ----------
     crash: {
         name: "Crash", icon: "📈", kind: "live", shared: true, blurb: "Everyone rides the same rocket. Cash out before it crashes.",
-        sel: (s) => (!s ? 0 : typeof s === "number" && s >= 1.1 && s <= 100 ? r2(s) : null),
+        sel: (s) => (!s ? 0 : typeof s === "number" && s >= 1.1 && s <= 50 ? r2(s) : null),
         point: (rng) => (rng() < 0.01 ? 1 : Math.min(200, Math.max(1, r2(0.99 / (1 - rng()))))),
     },
     mines: {
@@ -407,7 +409,7 @@ const GAMES = {
             const cards = h.cards.concat(h.next);
             const next = card(rng);
             if (!ok) return { ...h, cards, next, done: true, mult: 0 };
-            return { ...h, cards, next, mult: h.mult * hiloMult(cur, m.m), done: cards.length >= 12 };
+            return { ...h, cards, next, mult: Math.min(CAP, h.mult * hiloMult(cur, m.m)), done: cards.length >= 12 };
         },
     },
     blackjack: {
@@ -521,7 +523,7 @@ for (const g of Object.values(GAMES))
         };
 
 module.exports = {
-    GAMES, r2, rank, bjTotal, bacTotal, poker3, cmp, HAND3, RED, PLINKO, WHEEL, SLOTS, SLOT_W, SLOT_3, slotPay,
+    GAMES, r2, CAP, rank, bjTotal, bacTotal, poker3, cmp, HAND3, RED, PLINKO, WHEEL, SLOTS, SLOT_W, SLOT_3, slotPay,
     HORSES, HORSE_PAY, MINES, CRASH_K, minesMult, hiloMult, PACK, CASE, SCRATCH, SCRATCH_SYMS,
     KENO, VP, vpHand, TOWER, TOWER_FLOORS, towerMult, ROAD, ROAD_LANES, roadMult, JP_SYMS, JP_W, JP_3, jpPay,
 };
