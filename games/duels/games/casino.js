@@ -53,7 +53,7 @@ const ITEMS = {
     xray: { name: "X-Ray Specs", icon: "👀", cost: 50, to: "self", text: "Next round, peek at one random hidden card once (Three Card Poker's dealer, Video Poker's draw)" },
     horse: { name: "Rigged Race", icon: "🐎", cost: 40, to: "self", text: "Next round your horse wins pay 20% more" },
     ban: { name: "Bouncer", icon: "🚫", cost: 40, to: "one", text: "While the Hot Table is on next round, they can't sit at it" },
-    bounty: { name: "Bounty", icon: "🎯", cost: 25, to: "one", text: "If they lose chips next round, they drink 4 and you get 60" },
+    bounty: { name: "Bounty", icon: "🎯", cost: 25, to: "one", text: "If they lose chips next round, they drink 4 and you get 40" },
     skim: { name: "Skim", icon: "🧾", cost: 60, to: "one", text: "All next round you get 15% of everything they win (the house pays)" },
     loan: { name: "Payday Loan", icon: "💸", cost: 0, to: "self", text: "+" + LOAN.chips + " chips now. Finish your drink, and owe " + LOAN.owe + " at the end" },
     mirror: { name: "Mirror", icon: "🪞", cost: 80, to: "self", text: "Keep it. Bounce one drink sent at you back to whoever sent it" },
@@ -286,8 +286,8 @@ function payoffs(state) {
     });
     N0.bounty.forEach(({ by, to }) => {
         if (prof[to] < 0) {
-            pay(state, by, 60);
-            ev({ by, to, item: "bounty", sips: 4, text: "🎯 " + N(to) + " lost chips: " + N(by) + " collects the bounty (+60) and " + N(to) + " drinks 4" });
+            pay(state, by, 40);
+            ev({ by, to, item: "bounty", sips: 4, text: "🎯 " + N(to) + " lost chips: " + N(by) + " collects the bounty (+40) and " + N(to) + " drinks 4" });
         } else ev({ by, to, item: "bounty", note: true, text: "🎯 " + N(to) + " stayed up: " + N(by) + "'s bounty missed" });
     });
     N0.tally.forEach(({ by, to, n }) => {
