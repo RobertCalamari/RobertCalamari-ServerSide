@@ -1500,7 +1500,40 @@ function tallyBot(v, k) {
     return { move: best[0], wait };
 }
 
+// hit, stay: reads its own total against the limit. Hits while it has room, bets on a hand near the limit, folds a bust
+function hitstayBot(v, k) {
+    const s = k.seat;
+    const hard = k.level === "hard";
+    const wait = think(k, [900, 2200], [600, 1400]);
+    if (v.phase === "show") return v.me.canShow ? { move: { act: k.rng() < 0.2 ? "show" : "hide" }, wait } : null;
+    const mine = v.cards[s] || [];
+    if (v.phase === "reveal") {
+        if (!v.in[s] || v.picked[s]) return null;
+        // hard turns up its lowest card, easy any card
+        const i = hard ? mine.reduce((b, c, j) => (c.v < mine[b].v ? j : b), 0) : Math.floor(k.rng() * mine.length);
+        return { move: { act: "reveal", i }, wait: r(k, 1500, 4000) };
+    }
+    if (!v.myTurn) return null;
+    const gap = v.limit - v.me.total;
+    if (v.phase === "hit") return { move: { act: gap >= (hard ? 3 : 2 + k.rng() * 2) || (gap < 0 && gap >= -2 && k.rng() < 0.5) ? "hit" : "stay" }, wait };
+    const owe = v.me.owe;
+    const late = v.phase === "bet2";
+    // how good the hand looks: 1 spot on, 0 hopeless
+    const good = gap < 0 ? (late ? 0 : 0.15) : late ? Math.max(0, 1 - gap / 4) : gap <= 4 ? 0.7 : 0.45;
+    const call = { act: "call" };
+    // a big bet scares it off unless the hand is strong; it stops re-raising once the bet is a big part of its stack
+    const frac = owe / Math.max(1, v.chips[s]);
+    const big = v.high >= v.chips[s] * 0.25 && good < 0.95;
+    if (!big && good + (hard ? 0 : k.rng() * 0.3 - 0.15) > 0.75 && v.cap > v.high) {
+        const to = Math.min(v.cap, v.high + Math.max(1, Math.round(v.chips[s] * (hard ? 0.2 : r(k, 0.05, 0.3)))));
+        return { moves: [{ act: "raise", to }, call], wait };
+    }
+    if (owe && good + (hard ? 0 : k.rng() * 0.2 - 0.1) < Math.min(0.95, 0.15 + frac * 1.1)) return { move: { act: "fold" }, wait };
+    return { move: call, wait };
+}
+
 const BOTS = {
+    hitstay: hitstayBot,
     tallytowers: tallyBot,
     critters: critterBot,
     recipe: recipeBot,
