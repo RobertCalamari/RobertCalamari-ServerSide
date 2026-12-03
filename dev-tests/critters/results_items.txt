@@ -1,0 +1,14 @@
+tower        with-item share of wins 50%
+tunnel       with-item share of wins 46%
+store        with-item share of wins 48%
+fence        with-item share of wins 58%
+spikes       with-item share of wins 48%
+scarecrow    with-item share of wins 45%
+snare        with-item share of wins 51%
+herb         with-item share of wins 46%
+hive         with-item share of wins 54%
+thorn        with-item share of wins 55%
+winterberry  with-item share of wins 53%
+tree         with-item share of wins 52%
+nest         with-item share of wins 50%
+fire         with-item share of wins 37%

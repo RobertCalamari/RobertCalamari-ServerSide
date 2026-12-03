@@ -1,0 +1,114 @@
+// Critter Island over sockets (server on CI_PORT, default 4020): blind setup with rolls, home upgrades, the bell and lure, caps
+const { io } = require("socket.io-client");
+const URL = "http://localhost:" + (process.env.CI_PORT || 4020) + "/duels";
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const call = (s, ev, d) => new Promise((r) => s.emit(ev, d, r));
+let fails = 0;
+const check = (l, ok, x = "") => { console.log((ok ? "PASS " : "FAIL ") + l + (x ? "  " + x : "")); if (!ok) fails++; };
+const open = async () => {
+  const s = io(URL, { transports: ["websocket"], forceNew: true });
+  await new Promise((r) => s.on("connect", r));
+  s.on("room", (v) => { s.last = v.lite && s.last ? { ...s.last, ...v } : v; s.bytes = (s.bytes || 0) + JSON.stringify(v).length; s.msgs = (s.msgs || 0) + 1; });
+  return s;
+};
+const until = async (fn, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (fn()) return true; } catch (e) {} await wait(40); } return false; };
+const mv = (p, d) => call(p, "duel:move", d);
+const V = (p) => p.last.match.view;
+
+(async () => {
+  const n = 4;
+  const ps = [await open()];
+  const c = await call(ps[0], "duel:create", { name: "P0", group: true });
+  for (let i = 1; i < n; i++) { const s = await open(); await call(s, "duel:join", { code: c.code, name: "P" + i, group: true }); ps.push(s); }
+  const tv = await open();
+  await call(tv, "duel:tv", { code: c.code });
+  await wait(200);
+  ps[0].emit("duel:start", { game: "critters" });
+  await until(() => ps.every((p) => p.last.match && p.last.match.game === "critters"));
+  const seatOf = (p) => p.last.match.me;
+  const by = {};
+  ps.forEach((p) => (by[seatOf(p)] = p));
+  check("everyone picks at once", ps.every((p) => V(p).phase === "pick"));
+  // two want bunnies, in secret
+  await mv(by[0], { act: "pick", k: "bunny" });
+  await mv(by[1], { act: "pick", k: "bunny" });
+  await wait(150);
+  check("picks stay secret", V(by[2]).want === null && V(by[2]).picks.every((x) => x === null) && V(by[0]).want === "bunny" && V(by[2]).ready.filter(Boolean).length === 2);
+  check("tv shows who's in, not what", tv.last.match.tv.picks.every((x) => x === null) && tv.last.match.tv.ready.filter(Boolean).length === 2);
+  await mv(by[2], { act: "pick", k: "mouse" });
+  await mv(by[3], { act: "pick", k: "fox" });
+  await until(() => V(by[2]).picks[2] === "mouse");
+  const v = V(by[2]);
+  const bun = v.picks[0] === "bunny" ? 0 : 1;
+  check("a clash goes to a roll: one keeps it, one picks again", v.picks[bun] === "bunny" && v.picks[1 - bun] === null && v.phase === "pick" && v.picks[3] === "fox", JSON.stringify(v.picks));
+  const r = await mv(by[1 - bun], { act: "pick", k: "bunny" });
+  check("taken species are refused", !!r.error);
+  await mv(by[1 - bun], { act: "pick", k: "squirrel" });
+  await until(() => V(by[0]).phase === "home");
+  check("everyone has a species, homes next", V(by[0]).picks.every(Boolean) && V(by[0]).phase === "home");
+  // homes: 0 and 1 tap the same spot
+  const v2 = V(by[0]);
+  const fits = (p) => { const e = ((p.x - 15) / 14) ** 2 + ((p.y - 9) / 8) ** 2; return e < 0.6 && v2.scenery.every((d) => Math.hypot(d.x - p.x, d.y - p.y) > (d.k === "pond" ? 2.6 : 1.6)) && v2.dens.every((d) => Math.hypot(d.x - p.x, d.y - p.y) > 3.2) && v2.bushes.every((b) => Math.hypot(b.x - p.x, b.y - p.y) > 1.2); };
+  const spots = [];
+  for (let i = 0; i < 4000 && spots.length < 3; i++) { const p = { x: 3 + Math.random() * 24, y: 2.5 + Math.random() * 13 }; if (fits(p) && spots.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 6)) spots.push(p); }
+  for (let i = 0; i < 4000 && spots.length < 4; i++) { const p = { x: 3 + Math.random() * 24, y: 2.5 + Math.random() * 13 }; if (fits(p) && spots.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 5)) spots.push(p); }
+  await mv(by[0], { act: "home", ...spots[0] });
+  await mv(by[1], { act: "home", ...spots[0] });
+  await wait(100);
+  check("your own pending spot shows only to you", !!V(by[0]).spot && V(by[2]).spot === null && V(by[2]).homes.every((h) => h === null));
+  await mv(by[2], { act: "home", ...spots[1] });
+  await mv(by[3], { act: "home", ...spots[2] });
+  await until(() => V(by[0]).homes.filter(Boolean).length === 3);
+  const v3 = V(by[0]);
+  const lost = v3.homes[0] ? 1 : 0;
+  check("spots too close: a roll, the loser places again", v3.phase === "home" && v3.homes[lost] === null && /won the roll/.test(JSON.stringify(v3.log)), JSON.stringify(v3.homes));
+  await mv(by[lost], { act: "home", ...spots[3] });
+  await until(() => V(by[0]).phase === "build");
+  const b = V(by[0]);
+  check("shop opens day 1 with a 75s timer", b.day === 1 && Math.abs(b.deadline - Date.now() - 75000) < 3000);
+  check("start: 8 critters each, den room 12, pantry 25 (skunks 35)", b.pops.every((x) => x === 8) && b.caps.every((x) => x === 12) && b.pantries.every((x, s) => x === (b.picks[s] === "skunk" ? 35 : 25)));
+  check("home upgrades always on sale", ["den", "pantry", "store", "nest"].every((k) => b.home.includes(k)) && b.offers.length === 7);
+  check("forecast in whole numbers", b.forecast && ["gain", "eat", "chance", "pairs", "room"].every((k) => Number.isInteger(b.forecast[k])), JSON.stringify(b.forecast));
+  check("den costs 4 first", b.prices.den === 4);
+  let res = await mv(by[0], { act: "buy", k: "den" });
+  const b2 = V(by[0]);
+  check("bigger den: +4 room, next one costs 6", res.ok && b2.caps[0] === 16 && b2.prices.den === 6 && b2.coins[0] === 2, JSON.stringify(res));
+  res = await mv(by[0], { act: "buy", k: "den" });
+  check("can't afford the next den", !!res.error);
+  // fence a bush near player 1's home
+  const h1 = b2.homes[1];
+  const bush = b2.bushes.filter((x) => b2.homes.every((h, i) => i === 1 || Math.hypot(h.x - x.x, h.y - x.y) >= 3)).sort((a, c) => Math.hypot(a.x - h1.x, a.y - h1.y) - Math.hypot(c.x - h1.x, c.y - h1.y))[0];
+  res = await mv(by[1], { act: "buy", k: "fence", x: bush.x + 0.3, y: bush.y - 0.2 });
+  check("fence a bush", res.ok && V(by[1]).items.some((it) => it.k === "fence" && it.x === bush.x), JSON.stringify(res));
+  res = await mv(by[2], { act: "buy", k: "fence", x: bush.x, y: bush.y });
+  check("one fence per bush", !!res.error);
+  for (const p of ps) await mv(p, { act: "ready" });
+  await until(() => V(by[0]).phase === "day");
+  check("day lasts 30s", Math.abs(V(by[0]).deadline - Date.now() - 30000) < 2000);
+  res = await mv(by[0], { act: "call" });
+  check("ring the bell", res.ok && V(by[0]).calls[0] && V(by[0]).calls[0].k === "bell");
+  res = await mv(by[0], { act: "call", x: 15, y: 9 });
+  check("once a day", !!res.error);
+  const h2 = V(by[1]).homes[2];
+  res = await mv(by[1], { act: "call", x: h2.x + 1, y: h2.y });
+  check("no lures on someone's doorstep", !!res.error);
+  res = await mv(by[1], { act: "call", x: bush.x, y: bush.y });
+  check("lay a lure", res.ok && V(by[3]).calls[1] && V(by[3]).calls[1].k === "lure");
+  await wait(12000);
+  check("the call wears off after 10s", !V(by[0]).calls[0] && !V(by[0]).calls[1]);
+  const before = ps.map((p) => p.bytes || 0);
+  const t0 = Date.now();
+  await until(() => V(by[0]).phase === "night", 40000);
+  const per = ps.map((p, i) => (p.bytes - before[i]) / ((Date.now() - t0) / 1000));
+  check("night comes", V(by[0]).phase === "night", "phone traffic ~" + Math.round(per[0] / 1024) + " KB/s");
+  const nt = V(by[0]).night;
+  check("night report in whole numbers", nt.every((x) => Number.isInteger(x.odds) && Number.isInteger(x.ate) && Number.isInteger(x.spilled)));
+  check("night timer 15s", Math.abs(V(by[0]).deadline - Date.now() - 15000) < 2000);
+  for (const p of ps) await mv(p, { act: "ready" });
+  await until(() => V(by[0]).phase === "build" && V(by[0]).day === 2);
+  const d2 = V(by[0]);
+  const small = Math.min(...d2.pops);
+  check("smallest colony gets +2 catch-up", d2.behind.every((x, s) => x === (d2.pops[s] === small && Math.max(...d2.pops) > small)), JSON.stringify({ pops: d2.pops, behind: d2.behind }));
+  console.log(fails ? fails + " FAILED" : "all passed");
+  process.exit(fails ? 1 : 0);
+})();

@@ -1,0 +1,97 @@
+species n 2 games 300 avgDays 11.89 early ends 10 ties 6 outs/game 0.03 day sec/game 357
+win% (fair 50.0): squirrel 63, hedgehog 61, lizard 55, turtle 53, fox 53, mouse 52, skunk 50, beaver 47, frog 43, bunny 39, raccoon 33
+avg pop by night: 10.1 11.8 13.2 14.2 14.8 14.7 14.8 15.4 15.3 15.9 15.6 14.1
+leader pop by night: 10.6 12.6 14.5 15.9 16.7 17.1 17.5 18.2 18.3 19.2 19.0 17.6
+day-7 leader wins 71%
+peak critters avg 35.7 p95 48 max 56
+peak preds    avg 9.4 p95 11 max 11
+peak berries  avg 12.0 p95 12 max 12
+peak things   avg 21.7 p95 28 max 32
+peak colony   avg 20.5 p95 24 max 28
+buys %: seed 42, fence 21, den 19, nest 6, pantry 4, fire 3, snare 1, scarecrow 1, herb 1, tunnel 1, tower 1, spikes 1, hive 1, store 0, thorn 0, winterberry 0, tree 0
+per game: lost fire 0.5, hunger 8.7, beast 9.5, storm 0.5, sickness 0.2, snare 0.0, thorn 0.0, sting 0.0 | stored 322.1 ate 297.9 born 31.1
+hunger/beast deaths by night: 1:0.0/0.0 2:0.0/0.3 3:0.3/0.3 4:0.5/0.5 5:0.4/0.9 6:1.1/0.8 7:0.9/1.0 8:0.5/0.8 9:1.0/1.2 10:0.7/1.3 11:0.9/1.1 12:2.4/1.3
+calls/game 23.8 spilled berries/game 2.2 den-full nights/game 6.5
+
+species n 4 games 300 avgDays 11.96 early ends 3 ties 16 outs/game 0.12 day sec/game 359
+win% (fair 25.0): squirrel 35, mouse 32, fox 27, skunk 25, frog 23, lizard 22, raccoon 22, turtle 22, beaver 20, bunny 17, hedgehog 14
+avg pop by night: 10.2 12.3 14.3 15.8 16.7 16.7 16.8 16.8 16.4 16.5 15.7 13.3
+leader pop by night: 11.3 14.0 16.6 18.4 19.7 20.6 21.2 21.5 21.6 22.1 21.5 19.8
+day-7 leader wins 46%
+peak critters avg 75.5 p95 90 max 101
+peak preds    avg 12.1 p95 14 max 14
+peak berries  avg 12.0 p95 12 max 12
+peak things   avg 40.1 p95 49 max 53
+peak colony   avg 23.3 p95 28 max 32
+buys %: fence 34, seed 28, den 19, pantry 5, nest 5, fire 4, snare 1, scarecrow 1, store 1, tunnel 1, herb 0, tower 0, spikes 0, hive 0, thorn 0, tree 0, winterberry 0
+per game: lost beast 26.9, hunger 21.9, fire 1.1, sickness 0.4, storm 1.1, snare 0.1, thorn 0.0, sting 0.0 | stored 702.0 ate 635.9 born 72.3
+hunger/beast deaths by night: 1:0.0/0.0 2:0.0/0.7 3:0.2/1.0 4:0.5/1.1 5:0.6/2.5 6:1.7/2.9 7:2.1/2.5 8:1.9/2.4 9:2.6/3.8 10:1.8/3.8 11:3.3/3.3 12:7.2/2.9
+calls/game 47.6 spilled berries/game 8.8 den-full nights/game 14.9
+
+species n 8 games 300 avgDays 12.00 early ends 0 ties 9 outs/game 0.25 day sec/game 360
+win% (fair 12.5): raccoon 23, fox 15, squirrel 13, mouse 13, skunk 12, turtle 11, frog 11, hedgehog 11, bunny 10, lizard 9, beaver 6
+avg pop by night: 8.8 11.1 12.5 13.3 13.4 13.2 13.4 13.7 13.5 13.8 13.4 12.1
+leader pop by night: 9.9 13.2 15.1 16.1 16.8 17.3 17.9 18.4 18.8 19.3 19.0 18.5
+day-7 leader wins 43%
+peak critters avg 120.7 p95 136 max 149
+peak preds    avg 15.1 p95 15 max 17
+peak berries  avg 12.0 p95 12 max 12
+peak things   avg 73.6 p95 86 max 90
+peak colony   avg 19.8 p95 21 max 24
+buys %: fence 35, seed 19, den 19, fire 8, pantry 7, nest 6, store 2, snare 2, scarecrow 1, thorn 0, tunnel 0, herb 0, spikes 0, tower 0, hive 0, winterberry 0
+per game: lost beast 67.8, hunger 25.5, sickness 0.5, fire 1.6, thorn 0.6, storm 1.8, snare 0.2, sting 0.0 | stored 1307.1 ate 1088.1 born 138.5
+hunger/beast deaths by night: 1:0.0/0.0 2:0.0/2.5 3:0.5/3.3 4:1.1/3.9 5:1.3/7.5 6:2.9/7.7 7:2.0/7.3 8:1.5/5.7 9:2.6/8.2 10:1.6/8.4 11:3.7/7.0 12:8.1/6.2
+calls/game 95.3 spilled berries/game 38.3 den-full nights/game 36.7
+
+strats n 4 games 300 avgDays 11.99 early ends 1 ties 3 outs/game 0.11 day sec/game 360
+win% (fair 25.0): hard 47, random 34, upgrader 30, farmer 18, easy 17, idle 4
+avg pop by night: 10.3 11.9 12.7 13.4 13.7 13.7 13.7 13.9 13.6 13.8 13.3 11.8
+leader pop by night: 11.4 13.2 15.2 16.7 18.0 18.7 19.4 20.2 20.2 20.9 20.4 18.3
+day-7 leader wins 50%
+peak critters avg 61.9 p95 78 max 99
+peak preds    avg 12.1 p95 14 max 14
+peak berries  avg 12.9 p95 20 max 30
+peak things   avg 36.1 p95 44 max 49
+peak colony   avg 22.6 p95 28 max 32
+buys %: seed 35, den 16, fence 12, fire 7, snare 6, pantry 6, scarecrow 3, nest 3, spikes 2, herb 2, tunnel 2, store 2, tower 2, hive 1, thorn 1, tree 0, winterberry 0
+per game: lost beast 24.5, hunger 14.5, fire 1.5, sting 0.1, storm 0.9, snare 0.3, thorn 0.2, sickness 0.3 | stored 655.0 ate 557.8 born 57.6
+hunger/beast deaths by night: 1:0.0/0.0 2:0.0/0.8 3:0.4/1.2 4:0.6/1.1 5:0.7/2.5 6:1.4/2.7 7:1.4/2.4 8:1.0/2.1 9:1.5/3.3 10:1.0/3.1 11:2.1/2.7 12:4.4/2.6
+calls/game 12.7 spilled berries/game 35.1 den-full nights/game 18.6
+
+strats n 8 games 150 avgDays 12.00 early ends 0 ties 1 outs/game 0.19 day sec/game 360
+win% (fair 12.5): hard 23, upgrader 22, easy 18, random 11, farmer 1, idle 0
+avg pop by night: 8.7 10.0 10.7 11.2 11.4 11.5 11.8 12.2 12.0 12.1 11.8 10.9
+leader pop by night: 9.6 12.4 14.2 15.5 16.3 17.1 18.0 19.0 19.1 19.6 19.4 18.4
+day-7 leader wins 45%
+peak critters avg 103.5 p95 122 max 134
+peak preds    avg 15.1 p95 16 max 18
+peak berries  avg 12.9 p95 18 max 24
+peak things   avg 63.8 p95 73 max 78
+peak colony   avg 20.6 p95 24 max 27
+buys %: seed 27, den 18, fence 13, fire 9, pantry 8, snare 7, scarecrow 3, nest 3, spikes 2, tunnel 2, store 2, herb 2, tower 2, hive 1, thorn 1, tree 0, winterberry 0
+per game: lost beast 58.9, hunger 15.7, storm 1.5, fire 1.6, snare 0.7, sickness 0.3, sting 0.3, thorn 0.3 | stored 1329.0 ate 992.4 born 110.7
+hunger/beast deaths by night: 1:0.0/0.0 2:0.0/2.4 3:0.3/3.3 4:0.7/3.2 5:0.7/6.3 6:0.9/6.9 7:1.2/5.6 8:0.9/4.5 9:1.6/7.6 10:1.5/7.0 11:2.6/6.4 12:5.2/5.6
+calls/game 25.5 spilled berries/game 139.0 den-full nights/game 49.4
+
+squirrel  win 63 finalPop 15.8 stash 2.4 denUps 2.2
+hedgehog  win 61 finalPop 14.5 stash 3.8 denUps 1.7
+lizard    win 55 finalPop 13.4 stash 3.4 denUps 1.7
+turtle    win 53 finalPop 15.1 stash 2.6 denUps 1.5
+fox       win 53 finalPop 14.8 stash 3.1 denUps 1.7
+mouse     win 52 finalPop 14.1 stash 6.7 denUps 2.0
+skunk     win 50 finalPop 13.7 stash 5.5 denUps 1.7
+beaver    win 47 finalPop 13.2 stash 2.8 denUps 1.6
+frog      win 43 finalPop 13.8 stash 3.8 denUps 1.8
+bunny     win 39 finalPop 12.3 stash 2.9 denUps 1.5
+raccoon   win 33 finalPop 12.5 stash 1.3 denUps 1.9
+raccoon   win 24 finalPop 13.4 stash 6.5 denUps 3.1
+mouse     win 17 finalPop 12.5 stash 10.4 denUps 2.6
+squirrel  win 15 finalPop 11.9 stash 9.7 denUps 2.6
+fox       win 14 finalPop 12.0 stash 4.4 denUps 2.6
+frog      win 13 finalPop 11.0 stash 7.8 denUps 2.5
+skunk     win 11 finalPop 12.0 stash 9.1 denUps 2.5
+hedgehog  win 10 finalPop 11.1 stash 5.2 denUps 2.6
+turtle    win 9 finalPop 12.6 stash 4.8 denUps 2.4
+bunny     win 9 finalPop 11.3 stash 7.8 denUps 2.4
+lizard    win 9 finalPop 10.6 stash 5.4 denUps 2.5
+beaver    win 4 finalPop 12.3 stash 8.2 denUps 2.4

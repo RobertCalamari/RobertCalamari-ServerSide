@@ -1,0 +1,79 @@
+Town Rivals sim, 200 games per test
+
+== one strategy vs hard bots: win share (fair = 50% at 2p, 25% at 4p) ==
+easy           2p 23.0%  4p 13.5%
+greedy         2p 19.8%  4p 10.5%
+nogoal         2p 22.3%  4p 17.3%
+spite          2p 22.3%  4p 13.3%
+nobid          2p 24.8%  4p 15.4%
+bidder         2p 49.0%  4p 27.0%
+miser          2p 23.5%  4p 21.3%
+spender        2p 21.0%  4p 20.3%
+random         2p 0.0%  4p 0.0%
+loves-house    2p 0.5%  4p 0.5%
+loves-park     2p 0.0%  4p 0.0%
+loves-shop     2p 2.5%  4p 0.0%
+loves-factory  2p 2.5%  4p 2.5%
+loves-tower    2p 22.3%  4p 17.4%
+
+== 2 players, hard × 2, 10 rounds, 400 games ==
+seat wins: 51.0% / 49.0%  (fair = 50.0%)
+halfway leader wins: 73.0%
+avg final score: build 28.2, stars 3.0, district 8.2, goals 12.6, total 51.9 | winning margin avg 5.5
+coins left at the end (avg per player): 0.4 | bid coins per build 0.72 | bad moves 0 | skips 0
+lots fought over: 10.5% of picks ( 2.1 fights a game )
+builds by kind: house 22.5%, park 19.8%, shop 12.1%, factory 17.8%, tower 27.8%
+rivals' effect: their buildings move 3.2% of the points each build changes; 16.8% of building points hang on a rival's neighbour ( 4.7 points a player )
+reveal time per game: 1.1 min (+ planning; at ~25 s a round: 5.3 min) | bot think ms/round 1
+
+== 4 players, hard × 4, 10 rounds, 400 games ==
+seat wins: 24.5% / 28.6% / 24.1% / 22.8%  (fair = 25.0%)
+halfway leader wins: 53.2%
+avg final score: build 27.4, stars 2.5, district 7.1, goals 8.7, total 45.7 | winning margin avg 4.3
+coins left at the end (avg per player): 1.1 | bid coins per build 0.80 | bad moves 0 | skips 0
+lots fought over: 14.3% of picks ( 5.7 fights a game )
+builds by kind: house 18.5%, park 17.5%, shop 12.3%, factory 18.0%, tower 33.7%
+rivals' effect: their buildings move 6.7% of the points each build changes; 29.0% of building points hang on a rival's neighbour ( 7.9 points a player )
+reveal time per game: 1.3 min (+ planning; at ~25 s a round: 5.4 min) | bot think ms/round 6
+
+== 6 players, hard × 6, 10 rounds, 200 games ==
+seat wins: 17.7% / 14.5% / 10.3% / 19.4% / 16.2% / 22.0%  (fair = 16.7%)
+halfway leader wins: 44.5%
+avg final score: build 26.1, stars 2.3, district 6.4, goals 7.2, total 42.0 | winning margin avg 4.0
+coins left at the end (avg per player): 2.0 | bid coins per build 0.87 | bad moves 0 | skips 0
+lots fought over: 16.2% of picks ( 9.7 fights a game )
+builds by kind: house 16.2%, park 15.9%, shop 11.1%, factory 19.0%, tower 37.9%
+rivals' effect: their buildings move 8.4% of the points each build changes; 35.0% of building points hang on a rival's neighbour ( 9.1 points a player )
+reveal time per game: 1.4 min (+ planning; at ~25 s a round: 5.6 min) | bot think ms/round 27
+
+== 4 players, hard × 4, 8 rounds, 200 games ==
+seat wins: 27.3% / 24.5% / 28.2% / 20.0%  (fair = 25.0%)
+halfway leader wins: 51.3%
+avg final score: build 20.0, stars 2.5, district 5.4, goals 7.4, total 35.3 | winning margin avg 3.8
+coins left at the end (avg per player): 1.4 | bid coins per build 0.85 | bad moves 0 | skips 0
+lots fought over: 16.7% of picks ( 5.3 fights a game )
+builds by kind: house 24.2%, park 19.4%, shop 13.5%, factory 15.5%, tower 27.4%
+rivals' effect: their buildings move 6.5% of the points each build changes; 28.5% of building points hang on a rival's neighbour ( 5.7 points a player )
+reveal time per game: 1.0 min (+ planning; at ~25 s a round: 4.3 min) | bot think ms/round 3
+
+== 4 players, hard × 4, 12 rounds, 200 games ==
+seat wins: 23.8% / 27.0% / 25.8% / 23.5%  (fair = 25.0%)
+halfway leader wins: 57.5%
+avg final score: build 37.1, stars 2.5, district 9.1, goals 10.4, total 59.1 | winning margin avg 5.2
+coins left at the end (avg per player): 0.7 | bid coins per build 0.65 | bad moves 0 | skips 0
+lots fought over: 12.1% of picks ( 5.8 fights a game )
+builds by kind: house 15.3%, park 17.3%, shop 10.9%, factory 17.9%, tower 38.7%
+rivals' effect: their buildings move 6.6% of the points each build changes; 26.3% of building points hang on a rival's neighbour ( 9.7 points a player )
+reveal time per game: 1.5 min (+ planning; at ~25 s a round: 6.5 min) | bot think ms/round 9
+
+== 4 players, easy × 4, 10 rounds, 200 games ==
+seat wins: 28.0% / 25.5% / 26.3% / 20.3%  (fair = 25.0%)
+halfway leader wins: 39.5%
+avg final score: build 26.9, stars 2.5, district 6.6, goals 8.2, total 44.1 | winning margin avg 3.9
+coins left at the end (avg per player): 6.7 | bid coins per build 0.15 | bad moves 0 | skips 0
+lots fought over: 15.3% of picks ( 6.1 fights a game )
+builds by kind: house 26.8%, park 17.8%, shop 17.6%, factory 12.0%, tower 25.8%
+rivals' effect: their buildings move 6.4% of the points each build changes; 30.4% of building points hang on a rival's neighbour ( 8.2 points a player )
+reveal time per game: 1.3 min (+ planning; at ~25 s a round: 5.4 min) | bot think ms/round 6
+
+(done in 313s)
