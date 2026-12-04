@@ -149,7 +149,7 @@ function reveal(state, ctx) {
     const i = state.index;
     ctx.later(REVEAL_MS, () => {
         if (state.index !== i || state.phase !== "reveal") return;
-        if (i + 1 >= COUNT) state.phase = "done";
+        if (i + 1 >= state.questions.length) state.phase = "done";
         else {
             state.index++;
             ask(state, ctx);
@@ -163,7 +163,7 @@ function pub(state) {
     return {
         phase: state.phase,
         index: state.index,
-        total: COUNT,
+        total: state.questions.length,
         deadline: state.deadline,
         seq: state.phase === "ready" ? null : q.seq,
         choices: state.phase === "ready" ? null : q.choices,
@@ -184,9 +184,12 @@ module.exports = {
     quick: true,
     players: [1, 10],
     makeQuestion,
-    init({ rng, ctx, players = 2 }) {
+    options: {
+        count: { label: "Patterns", values: [5, 10], def: 10, icon: "🔢", say: { 5: "A shorter game with the easier patterns", 10: "Ten patterns, getting harder" } },
+    },
+    init({ rng, ctx, options = {}, players = 2 }) {
         const used = [];
-        const questions = seats(COUNT).map((i) => makeQuestion(rng, i, used));
+        const questions = seats(options.count || COUNT).map((i) => makeQuestion(rng, i, used));
         const state = { questions, index: 0, phase: "ready", picks: new Array(players).fill(null), got: null, score: new Array(players).fill(0), right: new Array(players).fill(0), deadline: ctx.now() + READY_MS };
         ctx.later(READY_MS, () => ask(state, ctx));
         return state;
@@ -212,7 +215,7 @@ module.exports = {
         if (state.phase !== "done") return null;
         const solo = state.score.length === 1;
         const top = Math.max(...state.score);
-        const r = ranked(state.score, "high", solo ? state.right[0] + " of " + COUNT + " right · " + state.score[0] + " points" : "Top score " + top + " · " + Math.max(...state.right) + " of " + COUNT + " right");
+        const r = ranked(state.score, "high", solo ? state.right[0] + " of " + state.questions.length + " right · " + state.score[0] + " points" : "Top score " + top + " · " + Math.max(...state.right) + " of " + state.questions.length + " right");
         if (solo) r.score = state.score[0];
         return r;
     },

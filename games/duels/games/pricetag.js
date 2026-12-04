@@ -96,7 +96,7 @@ function endRound(state, ctx) {
     const run = ++state.run;
     ctx.later(REVEAL_MS, () => {
         if (state.run !== run) return;
-        if (state.round + 1 >= ROUNDS) state.phase = "done";
+        if (state.round + 1 >= state.max) state.phase = "done";
         else startRound(state, ctx);
     });
 }
@@ -107,7 +107,7 @@ function pub(state) {
     return {
         phase: state.phase,
         round: state.round,
-        rounds: ROUNDS,
+        rounds: state.max,
         timed: state.timed,
         startAt: state.startAt,
         deadline: state.deadline,
@@ -128,10 +128,13 @@ module.exports = {
     kind: "race",
     quick: true,
     players: [1, 10],
-    options: { timer: [true, false] },
+    options: {
+        timer: [true, false],
+        rounds: { label: "Rounds", values: [3, 5], def: 5, icon: "🛒", say: { 3: "A shorter game: the three easier shelves", 5: "Five shelves, getting harder" } },
+    },
     init({ rng, ctx, players = 2, options = {} }) {
         const state = {
-            n: players, round: -1, run: 0, tick: 0, phase: "count", timed: options.timer !== false,
+            n: players, max: options.rounds || ROUNDS, round: -1, run: 0, tick: 0, phase: "count", timed: options.timer !== false,
             rounds: LEVELS.map((lv, i) => makeShelf(rng, lv, i)), points: new Array(players).fill(0),
         };
         startRound(state, ctx);
@@ -184,7 +187,7 @@ module.exports = {
     result(state) {
         if (state.phase !== "done") return null;
         const best = Math.max(...state.points);
-        const r = ranked(state.points, "high", "Best shopper: " + best + " points over " + ROUNDS + " rounds");
+        const r = ranked(state.points, "high", "Best shopper: " + best + " points over " + state.max + " rounds");
         if (state.n === 1) r.score = state.points[0];
         return r;
     },

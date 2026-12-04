@@ -4,7 +4,6 @@
 // 3+ players: everyone tied on the biggest banked balloon scores; first to 2 with a clear lead wins.
 const { ranked, seats } = require("../rank");
 const WIN = 2;
-const MAX_ROUNDS = 5;
 const COUNT_MS = 2500;
 const ROUND_MS = 15000;
 const PAUSE_MS = 3200;
@@ -13,9 +12,9 @@ const MAX_POP = 40;
 const MAX_RATE = 9; // pumps per second
 const BURST = 3;
 
-function makePops(rng, n) {
+function makePops(rng, n, max) {
     const rounds = [];
-    for (let r = 0; r < MAX_ROUNDS; r++) {
+    for (let r = 0; r < max; r++) {
         rounds.push(seats(n).map(() => MIN_POP + Math.floor(((rng() + rng()) / 2) * (MAX_POP - MIN_POP + 1))));
     }
     return rounds;
@@ -64,7 +63,7 @@ function endRound(state, ctx) {
     winners.forEach((s) => state.score[s]++);
     state.history.push({ winner: w, winners, got, pops: state.pops[state.round - 1].slice() });
     const best = Math.max(...state.score);
-    const over = (best >= WIN && state.score.filter((x) => x === best).length === 1) || state.round >= MAX_ROUNDS;
+    const over = (best >= state.win && state.score.filter((x) => x === best).length === 1) || state.round >= state.max;
     state.nextAt = over ? null : ctx.now() + PAUSE_MS;
     const round = state.round;
     ctx.later(PAUSE_MS, () => {
@@ -84,8 +83,11 @@ module.exports = {
     kind: "live",
     quick: true,
     players: [2, 8],
-    init({ rng, ctx, players = 2 }) {
-        const state = { round: 0, score: new Array(players).fill(0), history: [], pops: makePops(rng, players) };
+    options: {
+        wins: { label: "First to", values: [1, 2, 3], def: 2, unit: ["round win", "round wins"], icon: "🏆", say: "Biggest banked balloon takes a round" },
+    },
+    init({ options = {}, rng, ctx, players = 2 }) {
+        const state = { win: options.wins || WIN, max: (options.wins || WIN) * 2 + 1, round: 0, score: new Array(players).fill(0), history: [], pops: makePops(rng, players, (options.wins || WIN) * 2 + 1) };
         startRound(state, ctx);
         return state;
     },
@@ -94,8 +96,8 @@ module.exports = {
         return {
             phase: state.phase,
             round: state.round,
-            win: WIN,
-            maxRounds: MAX_ROUNDS,
+            win: state.win,
+            maxRounds: state.max,
             score: state.score,
             history: state.history,
             startAt: state.startAt,
@@ -111,7 +113,7 @@ module.exports = {
     },
     tv(state) {
         const word = { pump: "Pumping", bank: "Banked", pop: "POP!" };
-        return { headline: "Round " + state.round + (state.phase === "count" ? " · get ready" : ""), endAt: state.phase === "play" ? state.endAt : null, scores: state.score, status: state.score.map((x, s) => "🎈 " + state.size[s] + " · " + word[state.status[s]]), win: WIN };
+        return { headline: "Round " + state.round + (state.phase === "count" ? " · get ready" : ""), endAt: state.phase === "play" ? state.endAt : null, scores: state.score, status: state.score.map((x, s) => "🎈 " + state.size[s] + " · " + word[state.status[s]]), win: state.win };
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || (p.act !== "pump" && p.act !== "bank")) return { error: "Pump or bank." };

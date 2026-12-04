@@ -2,10 +2,8 @@
 // a wrong tap locks you out of that question. First to 7 (or most after 20 questions) wins.
 const { ranked } = require("../rank");
 const WIN = 7;
-const COUNT = 20;
 const READY_MS = 2500;
 const REVEAL_MS = 2200;
-const ASK_MS = 15000;
 
 const int = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
 
@@ -54,9 +52,9 @@ function ask(state, ctx) {
     state.locked = state.score.map(() => false);
     state.picks = state.score.map(() => null);
     state.answeredBy = null;
-    state.deadline = ctx.now() + ASK_MS;
+    state.deadline = ctx.now() + state.ask;
     const i = state.index;
-    ctx.later(ASK_MS, () => {
+    ctx.later(state.ask, () => {
         if (state.index === i && state.phase === "ask") reveal(state, ctx, null);
     });
 }
@@ -70,7 +68,7 @@ function reveal(state, ctx, seat) {
     const i = state.index;
     ctx.later(REVEAL_MS, () => {
         if (state.index !== i || state.phase !== "reveal") return;
-        if (state.score.some((x) => x >= WIN) || i + 1 >= state.questions.length) {
+        if (state.score.some((x) => x >= state.win) || i + 1 >= state.questions.length) {
             state.over = true;
             return;
         }
@@ -85,10 +83,14 @@ module.exports = {
     kind: "live",
     quick: true,
     players: [2, 10],
-    init({ rng, ctx, players = 2 }) {
+    options: {
+        wins: { label: "First to", values: [5, 7, 10], def: 7, unit: "points", icon: "🏆", say: "First right tap takes a point, or most points when the questions run out" },
+        secs: { label: "Time per question", values: [15, 30], def: 15, unit: "seconds", icon: "⏱", say: { 15: "Quick fire", 30: "More time to work it out" } },
+    },
+    init({ options = {}, rng, ctx, players = 2 }) {
         const questions = [];
-        for (let i = 0; i < COUNT; i++) questions.push(makeQuestion(rng, i));
-        const state = { questions, index: 0, phase: "ready", locked: new Array(players).fill(false), picks: new Array(players).fill(null), answeredBy: null, score: new Array(players).fill(0), history: [], deadline: 0, nextAt: ctx.now() + READY_MS, over: false };
+        for (let i = 0; i < (options.wins || WIN) * 3 - 1; i++) questions.push(makeQuestion(rng, i));
+        const state = { win: options.wins || WIN, ask: (options.secs || 15) * 1000, questions, index: 0, phase: "ready", locked: new Array(players).fill(false), picks: new Array(players).fill(null), answeredBy: null, score: new Array(players).fill(0), history: [], deadline: 0, nextAt: ctx.now() + READY_MS, over: false };
         ctx.later(READY_MS, () => ask(state, ctx));
         return state;
     },
@@ -99,7 +101,7 @@ module.exports = {
         return {
             index: state.index,
             total: state.questions.length,
-            win: WIN,
+            win: state.win,
             phase: state.phase,
             q: shown ? q.q : null,
             choices: shown ? q.choices : null,
@@ -121,7 +123,7 @@ module.exports = {
     tv(state) {
         const q = state.questions[state.index];
         const headline = state.phase === "ready" ? "Get ready…" : state.phase === "reveal" ? q.q + " = " + q.choices[q.answer] : q.q;
-        return { headline, sub: "Question " + (state.index + 1) + " of " + state.questions.length, scores: state.score, status: state.score.map((x, s) => (state.phase === "reveal" && state.answeredBy === s ? "Got it!" : state.locked[s] ? "✕ Locked out" : null)), win: WIN };
+        return { headline, sub: "Question " + (state.index + 1) + " of " + state.questions.length, scores: state.score, status: state.score.map((x, s) => (state.phase === "reveal" && state.answeredBy === s ? "Got it!" : state.locked[s] ? "✕ Locked out" : null)), win: state.win };
     },
     move(state, seat, p, ctx) {
         const qi = Number(p && p.q);
@@ -143,12 +145,12 @@ module.exports = {
         if (state.score.length > 2) {
             const r = ranked(state.score, "high");
             const top = Math.max(...state.score);
-            r.text = (top >= WIN ? "First to " + WIN : "Most right answers") + " · " + top + " points";
+            r.text = (top >= state.win ? "First to " + state.win : "Most right answers") + " · " + top + " points";
             return r;
         }
         const [a, b] = state.score;
         if (a === b) return { winner: null, text: "Tied " + a + "-" + b };
         const w = a > b ? 0 : 1;
-        return { winner: w, text: (state.score[w] >= WIN ? "First to " + WIN + ", " : "") + state.score[w] + "-" + state.score[1 - w] };
+        return { winner: w, text: (state.score[w] >= state.win ? "First to " + state.win + ", " : "") + state.score[w] + "-" + state.score[1 - w] };
     },
 };

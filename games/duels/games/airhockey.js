@@ -156,7 +156,7 @@ function goal(state, ctx, scorer, now) {
     state.lastGoal = { by: scorer, at: now };
     state.phase = "goal";
     state.run++;
-    if (state.score[scorer] >= WIN || state.ot) {
+    if (state.score[scorer] >= state.win || state.ot) {
         state.phase = "done";
         return;
     }
@@ -176,9 +176,13 @@ module.exports = {
     kind: "live",
     quick: true,
     players: [2, 4],
-    init({ ctx, players = 2 }) {
+    options: {
+        wins: { label: "First to", values: [3, 5, 7], def: 5, unit: "goals", icon: "🥅", say: "Or most goals when the 90 seconds run out" },
+    },
+    init({ options = {}, ctx, players = 2 }) {
         const now = ctx.now();
         const state = {
+            win: options.wins || WIN,
             phase: "count",
             run: 0,
             startAt: now + COUNT_MS,
@@ -206,7 +210,7 @@ module.exports = {
         return {
             phase: state.phase,
             dims: [W, H, GOAL, MR, PR],
-            win: WIN,
+            win: state.win,
             startAt: state.startAt,
             endAt: state.endAt,
             nextAt: state.nextAt,
@@ -221,7 +225,7 @@ module.exports = {
         };
     },
     tv(state) {
-        return { headline: state.score[0] + " - " + state.score[1], sub: state.ot ? "Next goal wins" : "First to " + WIN, endAt: state.phase === "count" ? null : state.endAt, scores: state.mallets.map((m, s) => state.score[sideOf(s)]), status: state.mallets.map((m, s) => (state.mallets.length > 2 ? "Team " + (sideOf(s) + 1) : "")) };
+        return { headline: state.score[0] + " - " + state.score[1], sub: state.ot ? "Next goal wins" : "First to " + state.win, endAt: state.phase === "count" ? null : state.endAt, scores: state.mallets.map((m, s) => state.score[sideOf(s)]), status: state.mallets.map((m, s) => (state.mallets.length > 2 ? "Team " + (sideOf(s) + 1) : "")) };
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || typeof p.x !== "number" || typeof p.y !== "number" || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return { error: "Bad position." };
@@ -245,7 +249,7 @@ module.exports = {
         if (a === b) return { winner: null, places: new Array(n).fill(1), text: "Tied " + a + "-" + b + " after overtime" };
         const w = a > b ? 0 : 1;
         const s = state.score[w] + "-" + state.score[1 - w];
-        const text = state.ot ? "Golden goal in overtime, " + s : state.score[w] >= WIN ? "First to " + WIN + ", " + s : "Ahead " + s + " at the buzzer";
+        const text = state.ot ? "Golden goal in overtime, " + s : state.score[w] >= state.win ? "First to " + state.win + ", " + s : "Ahead " + s + " at the buzzer";
         if (n === 2) return { winner: w, text };
         return { winner: null, teams: true, places: state.mallets.map((m, k) => (sideOf(k) === w ? 1 : 2)), text };
     },

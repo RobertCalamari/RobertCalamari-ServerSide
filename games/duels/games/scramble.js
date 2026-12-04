@@ -3,7 +3,6 @@
 // A first-letter hint shows halfway through. First to 5 (or most after 15 words) wins.
 const { ranked } = require("../rank");
 const WIN = 5;
-const COUNT = 15;
 const READY_MS = 2500;
 const REVEAL_MS = 3000;
 const ASK_MS = 30000;
@@ -77,15 +76,15 @@ function scramble(rng, word) {
     return a.reverse();
 }
 
-function makeWords(rng) {
+function makeWords(rng, count) {
     const pool = WORDS.slice();
     const out = [];
-    while (out.length < COUNT) {
+    while (out.length < count) {
         const i = Math.floor(rng() * pool.length);
         const word = pool.splice(i, 1)[0];
         // easier words first, longer ones later
         const want = out.length < 4 ? [4, 5] : out.length < 9 ? [5, 6] : [5, 6, 7];
-        if (!want.includes(word.length) && pool.length > COUNT) continue;
+        if (!want.includes(word.length) && pool.length > count) continue;
         out.push({ word, letters: scramble(rng, word) });
     }
     return out;
@@ -120,7 +119,7 @@ function reveal(state, ctx, seat, word) {
     const i = state.index;
     ctx.later(REVEAL_MS, () => {
         if (state.index !== i || state.phase !== "reveal") return;
-        if (state.score.some((x) => x >= WIN) || i + 1 >= state.words.length) {
+        if (state.score.some((x) => x >= state.win) || i + 1 >= state.words.length) {
             state.over = true;
             return;
         }
@@ -136,10 +135,14 @@ module.exports = {
     quick: true,
     players: [2, 10],
     WORDS,
-    init({ rng, ctx, players = 2 }) {
+    options: {
+        wins: { label: "First to", values: [3, 5, 7], def: 5, unit: "words", icon: "🏆", say: "First to solve a word scores it, or most when the words run out" },
+    },
+    init({ options = {}, rng, ctx, players = 2 }) {
         const zero = () => new Array(players).fill(0);
         const state = {
-            words: makeWords(rng),
+            win: options.wins || WIN,
+            words: makeWords(rng, (options.wins || WIN) * 3),
             index: 0,
             phase: "ready",
             placed: zero(),
@@ -163,7 +166,7 @@ module.exports = {
         return {
             index: state.index,
             total: state.words.length,
-            win: WIN,
+            win: state.win,
             phase: state.phase,
             len: w.word.length,
             letters: shown ? w.letters : null,
@@ -187,7 +190,7 @@ module.exports = {
     tv(state) {
         const w = state.words[state.index];
         const headline = state.phase === "ready" ? "Get ready…" : state.phase === "reveal" ? state.solved : w.letters.join(" ");
-        return { headline, sub: "Word " + (state.index + 1) + " of " + state.words.length, scores: state.score, status: state.score.map((x, s) => (state.phase === "reveal" && state.answeredBy === s ? "Solved it!" : state.phase === "ask" ? state.placed[s] + "/" + w.word.length : null)), win: WIN };
+        return { headline, sub: "Word " + (state.index + 1) + " of " + state.words.length, scores: state.score, status: state.score.map((x, s) => (state.phase === "reveal" && state.answeredBy === s ? "Solved it!" : state.phase === "ask" ? state.placed[s] + "/" + w.word.length : null)), win: state.win };
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || !Number.isInteger(p.q)) return { error: "Bad move." };
@@ -218,12 +221,12 @@ module.exports = {
         if (state.score.length > 2) {
             const r = ranked(state.score, "high");
             const top = Math.max(...state.score);
-            r.text = (top >= WIN ? "First to " + WIN : "Most words") + " · " + top + " solved";
+            r.text = (top >= state.win ? "First to " + state.win : "Most words") + " · " + top + " solved";
             return r;
         }
         const [a, b] = state.score;
         if (a === b) return { winner: null, text: "Tied " + a + "-" + b };
         const w = a > b ? 0 : 1;
-        return { winner: w, text: (state.score[w] >= WIN ? "First to " + WIN + ", " : "") + state.score[w] + "-" + state.score[1 - w] };
+        return { winner: w, text: (state.score[w] >= state.win ? "First to " + state.win + ", " : "") + state.score[w] + "-" + state.score[1 - w] };
     },
 };

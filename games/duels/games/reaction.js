@@ -35,7 +35,7 @@ function endRound(state, ctx, winner, reason, ms) {
     state.ms = ms;
     if (winner !== null) state.score[winner]++;
     state.history.push({ winner, reason, ms });
-    if (winner !== null && state.score[winner] >= WIN) ctx.later(1800, () => { state.over = true; });
+    if (winner !== null && state.score[winner] >= state.win) ctx.later(1800, () => { state.over = true; });
     else ctx.later(PAUSE, () => startRound(state, ctx));
 }
 
@@ -45,8 +45,11 @@ module.exports = {
     kind: "live",
     quick: true,
     players: [2, 10],
-    init({ ctx, players = 2 }) {
-        const state = { score: new Array(players).fill(0), out: [], roundId: 0, phase: "wait", goAt: 0, roundWinner: null, reason: null, ms: null, history: [], over: false };
+    options: {
+        wins: { label: "First to", values: [1, 2, 3, 5], def: 3, unit: ["round win", "round wins"], icon: "🏆", say: "Fastest clean tap takes a round" },
+    },
+    init({ options = {}, ctx, players = 2 }) {
+        const state = { win: options.wins || WIN, score: new Array(players).fill(0), out: [], roundId: 0, phase: "wait", goAt: 0, roundWinner: null, reason: null, ms: null, history: [], over: false };
         startRound(state, ctx, 1500);
         return state;
     },
@@ -61,12 +64,13 @@ module.exports = {
             ms: state.ms,
             history: state.history,
             out: state.out,
+            win: state.win,
             over: state.over,
         };
     },
     tv(state) {
         const head = { wait: "Wait for it…", draw: "DRAW!", done: state.roundWinner === null ? (state.reason === "slow" ? "Too slow!" : "Everyone jumped!") : "Got it" + (state.ms !== null ? " in " + state.ms + " ms" : "") };
-        return { headline: head[state.phase], scores: state.score, status: state.score.map((x, s) => (state.out[s] ? "False start" : state.phase === "done" && state.roundWinner === s ? "Round!" : null)), win: WIN };
+        return { headline: head[state.phase], scores: state.score, status: state.score.map((x, s) => (state.out[s] ? "False start" : state.phase === "done" && state.roundWinner === s ? "Round!" : null)), win: state.win };
     },
     move(state, seat, p, ctx) {
         if (!p || p.tap !== true) return { error: "Just tap." };
@@ -88,7 +92,7 @@ module.exports = {
         if (state.score.length > 2) {
             const r = ranked(state.score, "high");
             const times = state.history.filter((h) => h.winner === r.winner && h.ms !== null).map((h) => h.ms);
-            r.text = "First to " + WIN + (times.length ? " · best " + Math.min(...times) + " ms" : "");
+            r.text = "First to " + state.win + (times.length ? " · best " + Math.min(...times) + " ms" : "");
             return r;
         }
         const w = state.score[0] > state.score[1] ? 0 : 1;

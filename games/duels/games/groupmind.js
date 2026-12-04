@@ -105,7 +105,7 @@ function reveal(state, ctx) {
 }
 
 function next(state, ctx) {
-    if (state.round + 1 >= ROUNDS) {
+    if (state.round + 1 >= state.prompts.length) {
         state.phase = "done";
         state.deadline = null;
         state.run++;
@@ -116,7 +116,7 @@ function pub(state) {
     return {
         phase: state.phase,
         round: state.round,
-        rounds: ROUNDS,
+        rounds: state.prompts.length,
         prompt: state.phase === "count" ? null : state.prompts[state.round],
         deadline: state.deadline,
         timed: state.timed,
@@ -132,10 +132,13 @@ module.exports = {
     kind: "sim",
     quick: true,
     players: [2, 12],
-    options: { timer: [true, false] },
+    options: {
+        timer: [true, false],
+        rounds: { label: "Prompts", values: [5, 8, 12], def: 8, icon: "💬", say: "Most points after the last prompt wins" },
+    },
     init({ rng, ctx, players = 3, options = {} }) {
         const pool = PROMPTS.slice();
-        const prompts = seats(ROUNDS).map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+        const prompts = seats(options.rounds || ROUNDS).map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0]);
         const state = { n: players, prompts, round: -1, run: 0, tick: 0, phase: "count", timed: options.timer !== false, answers: [], score: new Array(players).fill(0), last: null, deadline: null };
         startRound(state, ctx);
         return state;
@@ -177,7 +180,7 @@ module.exports = {
     result(state) {
         if (state.phase !== "done") return null;
         const best = Math.max(...state.score);
-        const r = ranked(state.score, "high", best ? "Most in sync: " + best + " match" + (best === 1 ? "" : "es") + " over " + ROUNDS + " prompts" : "Nobody matched anyone. Impressive.");
+        const r = ranked(state.score, "high", best ? "Most in sync: " + best + " match" + (best === 1 ? "" : "es") + " over " + state.prompts.length + " prompts" : "Nobody matched anyone. Impressive.");
         if (state.n === 1) r.score = state.score[0];
         return r;
     },

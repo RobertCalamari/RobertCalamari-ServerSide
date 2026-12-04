@@ -51,7 +51,7 @@ function reveal(state, ctx) {
     const r = state.round;
     ctx.later(REVEAL_MS, () => {
         if (state.round !== r || state.phase !== "reveal") return;
-        if (state.round >= ROUNDS) state.phase = "done";
+        if (state.round >= state.lines.length) state.phase = "done";
         else startRound(state, ctx);
     });
 }
@@ -59,7 +59,7 @@ function pub(state) {
     return {
         phase: state.phase,
         round: state.round,
-        rounds: ROUNDS,
+        rounds: state.lines.length,
         line: state.lines[state.round - 1],
         deadline: state.deadline,
         n: state.score.length,
@@ -76,9 +76,12 @@ module.exports = {
     quick: true,
     players: [3, 12],
     LINES,
-    init({ rng, ctx, players = 3 }) {
+    options: {
+        rounds: { label: "Confessions", values: [5, 8, 12], def: 8, icon: "🍺", say: "Most points after the last confession wins" },
+    },
+    init({ rng, ctx, options = {}, players = 3 }) {
         const pool = LINES.slice();
-        const lines = seats(ROUNDS).map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+        const lines = seats(options.rounds || ROUNDS).map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0]);
         const state = { lines, round: 0, phase: "ask", score: new Array(players).fill(0), yes: [], bet: [], last: null, deadline: null };
         startRound(state, ctx);
         return state;

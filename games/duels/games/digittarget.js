@@ -201,7 +201,7 @@ function reveal(state, ctx) {
     const i = state.index;
     ctx.later(REVEAL_MS, () => {
         if (state.index !== i || state.phase !== "reveal") return;
-        if (i + 1 >= ROUNDS) state.phase = "done";
+        if (i + 1 >= state.rounds.length) state.phase = "done";
         else {
             state.index++;
             ask(state, ctx);
@@ -215,7 +215,7 @@ function pub(state) {
     return {
         phase: state.phase,
         index: state.index,
-        total: ROUNDS,
+        total: state.rounds.length,
         timed: state.timed,
         deadline: state.deadline,
         digits: state.phase === "ready" ? null : r.digits,
@@ -240,9 +240,12 @@ module.exports = {
     solve,
     makeRound,
     evaluate,
-    options: { timer: [true, false] },
+    options: {
+        timer: [true, false],
+        rounds: { label: "Targets", values: [3, 5], def: 5, icon: "🎯", say: { 3: "A shorter game: the three easier targets", 5: "Five targets, getting harder" } },
+    },
     init({ rng, ctx, options = {}, players = 2 }) {
-        const rounds = seats(ROUNDS).map((i) => makeRound(rng, i));
+        const rounds = seats(options.rounds || ROUNDS).map((i) => makeRound(rng, i));
         const none = () => new Array(players).fill(null);
         const state = { rounds, index: 0, phase: "ready", timed: options.timer !== false, best: none(), last: none(), tries: new Array(players).fill(0), out: new Array(players).fill(false), first: null, got: null, score: new Array(players).fill(0), deadline: ctx.now() + READY_MS };
         ctx.later(READY_MS, () => ask(state, ctx));
@@ -291,7 +294,7 @@ module.exports = {
         if (state.phase !== "done") return null;
         const top = Math.max(...state.score);
         const solo = state.score.length === 1;
-        const r = ranked(state.score, "high", solo ? state.score[0] + " points from " + ROUNDS + " targets" : "Top score " + top + " from " + ROUNDS + " targets");
+        const r = ranked(state.score, "high", solo ? state.score[0] + " points from " + state.rounds.length + " targets" : "Top score " + top + " from " + state.rounds.length + " targets");
         if (solo && state.timed) r.score = state.score[0];
         return r;
     },

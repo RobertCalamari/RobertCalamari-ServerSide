@@ -25,17 +25,17 @@ function layout(faces, rng) {
     return shuffle(cards, rng);
 }
 
-function pictures(rng) {
-    return layout(shuffle(EMOJI.slice(), rng).slice(0, PAIRS).map((e) => [e, e]), rng);
+function pictures(rng, n) {
+    return layout(shuffle(EMOJI.slice(), rng).slice(0, n).map((e) => [e, e]), rng);
 }
 
-function playingCards(rng) {
+function playingCards(rng, n) {
     const all = [];
     RANKS.forEach((r) => {
         all.push([{ r, s: "♥" }, { r, s: "♦" }]);
         all.push([{ r, s: "♠" }, { r, s: "♣" }]);
     });
-    return layout(shuffle(all, rng).slice(0, PAIRS).map((p) => (rng() < 0.5 ? p : [p[1], p[0]])), rng);
+    return layout(shuffle(all, rng).slice(0, n).map((p) => (rng() < 0.5 ? p : [p[1], p[0]])), rng);
 }
 
 module.exports = {
@@ -44,13 +44,17 @@ module.exports = {
     kind: "turn",
     quick: false,
     players: [2, 6],
+    options: {
+        pairs: { label: "Board", values: [6, 12, 18], def: 18, unit: "pairs", icon: "🧩", say: { 6: "Small: 12 cards", 12: "Medium: 24 cards", 18: "Full: 36 cards" } },
+    },
     init({ rng, options, players = 2 }) {
+        const pairs = (options && options.pairs) || PAIRS;
         const deck = options && options.deck === "cards" ? "cards" : "pictures";
-        const decks = { pictures: pictures(rng), cards: playingCards(rng) };
+        const decks = { pictures: pictures(rng, pairs), cards: playingCards(rng, pairs) };
         return {
             deck,
             decks,
-            matched: Array(PAIRS * 2).fill(null),
+            matched: Array(pairs * 2).fill(null),
             up: [],
             turn: Math.floor(rng() * players),
             scores: seats(players).map(() => 0),
@@ -78,7 +82,7 @@ module.exports = {
         };
     },
     tv(state) {
-        return { headline: state.matched.filter((m) => m !== null).length / 2 + " of " + PAIRS + " pairs found", scores: state.scores, status: state.scores.map((x, s) => (s === state.turn ? "Flipping" : "")) };
+        return { headline: state.matched.filter((m) => m !== null).length / 2 + " of " + state.matched.length / 2 + " pairs found", scores: state.scores, status: state.scores.map((x, s) => (s === state.turn ? "Flipping" : "")) };
     },
     move(state, seat, p, ctx) {
         if (p.deck !== undefined) {
@@ -90,7 +94,7 @@ module.exports = {
         if (state.turn !== seat) return { error: "It's not your turn." };
         if (state.waiting) return { error: "Hang on…" };
         const i = Number(p.card);
-        if (!Number.isInteger(i) || i < 0 || i >= PAIRS * 2) return { error: "Pick a card." };
+        if (!Number.isInteger(i) || i < 0 || i >= state.matched.length / 2 * 2) return { error: "Pick a card." };
         if (state.matched[i] !== null || state.up.includes(i)) return { error: "That card is already up." };
         state.started = true;
         state.flips++;

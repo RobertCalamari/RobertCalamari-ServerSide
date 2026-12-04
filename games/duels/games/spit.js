@@ -1,7 +1,7 @@
 // Spit: both players at once. Each has five layout piles (1-5 cards, top face up) and a spit pile. Play a layout top on
 // either centre pile if it's one rank up or down (suits don't matter, A wraps K). When nobody can play, both spit a new
 // card. Empty your layout and slap the smaller centre pile; the other player gets the bigger one. Out of cards wins,
-// otherwise fewest cards after 3 rounds.
+// otherwise fewest cards after 3 rounds (options.rounds: 1, 3 or 5).
 const { rank, shuffle, deck, pause } = require("../deck");
 const MAX_ROUNDS = 3;
 const READY_MS = 2500;
@@ -103,9 +103,9 @@ function resolveSlap(state, pile, s, ctx, auto) {
         const hands = [0, 1].map((p) => shuffle(ctx.rng, state.layout[p].flat().concat(state.spit[p], state.centre[claim.indexOf(p)])));
         state.centre = [[], []];
         state.by = [null, null];
-        if (state.round >= MAX_ROUNDS) {
+        if (state.round >= state.max) {
             hands.forEach((h, p) => deal(state, p, h));
-            return finishByCount(state, "after " + MAX_ROUNDS + " rounds");
+            return finishByCount(state, "after " + state.max + (state.max === 1 ? " round" : " rounds"));
         }
         hands.forEach((h, p) => deal(state, p, h));
         startRound(state, ctx);
@@ -123,7 +123,7 @@ function pub(state) {
     return {
         phase: state.phase,
         round: state.round,
-        rounds: MAX_ROUNDS,
+        rounds: state.max,
         layout: state.layout.map((ps) => ps.map((p) => ({ n: p.length, top: top(p) }))),
         spit: state.spit.map((p) => p.length),
         centre: state.centre.map((c, i) => ({ n: c.length, top: top(c), by: state.by[i] })),
@@ -148,9 +148,12 @@ module.exports = {
     quick: true,
     players: [2, 2],
     fits,
-    init({ rng, ctx }) {
+    options: {
+        rounds: { label: "Rounds", values: [1, 3, 5], def: 3, icon: "🃏", say: "Nobody out of cards by then? Fewest cards left wins" },
+    },
+    init({ rng, ctx, options = {} }) {
         const d = deck(rng);
-        const state = { phase: "ready", round: 0, layout: [[], []], spit: [[], []], centre: [[], []], by: [null, null], stuck: false, votes: [false, false], stuckNo: 0, autoAt: 0, goAt: 0, slap: null, nextAt: 0, spits: 0, recycled: 0, seq: 0, last: null, winner: null, endText: "", endAt: ctx.now() + GAME_MS };
+        const state = { max: options.rounds || MAX_ROUNDS, phase: "ready", round: 0, layout: [[], []], spit: [[], []], centre: [[], []], by: [null, null], stuck: false, votes: [false, false], stuckNo: 0, autoAt: 0, goAt: 0, slap: null, nextAt: 0, spits: 0, recycled: 0, seq: 0, last: null, winner: null, endText: "", endAt: ctx.now() + GAME_MS };
         deal(state, 0, d.slice(0, 26));
         deal(state, 1, d.slice(26));
         startRound(state, ctx);

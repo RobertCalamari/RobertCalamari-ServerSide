@@ -43,7 +43,7 @@ function reveal(state, ctx) {
     const clear = state.score.filter((x) => x === best).length === 1;
     ctx.later(REVEAL_MS, () => {
         if (state.roundId !== id) return;
-        if (best >= WIN && clear) state.over = true;
+        if (best >= state.win && clear) state.over = true;
         else startRound(state, ctx);
     });
 }
@@ -54,8 +54,11 @@ module.exports = {
     kind: "sim",
     quick: true,
     players: [2, 10],
-    init({ ctx, players = 2 }) {
-        const state = { score: new Array(players).fill(0), roundId: 0, phase: "pick", picks: [], auto: [], deadline: 0, revealAt: 0, last: null, history: [], over: false };
+    options: {
+        wins: { label: "First to", values: [1, 2, 3, 5], def: 3, unit: ["point", "points"], icon: "🏆", say: "Win a throw for a point" },
+    },
+    init({ options = {}, ctx, players = 2 }) {
+        const state = { win: options.wins || WIN, score: new Array(players).fill(0), roundId: 0, phase: "pick", picks: [], auto: [], deadline: 0, revealAt: 0, last: null, history: [], over: false };
         startRound(state, ctx, 1000);
         return state;
     },
@@ -72,6 +75,7 @@ module.exports = {
             picked: state.picks.map((x) => x !== null),
             last: picking ? null : state.last,
             history: picking ? state.history : state.history.slice(0, -1),
+            win: state.win,
             over: state.over,
         };
     },
@@ -82,7 +86,7 @@ module.exports = {
             headline: pick ? "Round " + state.roundId + " · pick in secret" : state.last && state.last.winners.length ? "Point" + (state.last.winners.length > 1 ? "s" : "") + " to " + state.last.picks[state.last.winners[0]] : "No points, go again",
             scores: state.score,
             status: state.score.map((x, s) => (pick ? (state.picks[s] !== null ? "Locked in" : "Thinking…") : icon[state.last.picks[s]] + " " + state.last.picks[s])),
-            win: WIN,
+            win: state.win,
         };
     },
     move(state, seat, p, ctx) {
@@ -97,7 +101,7 @@ module.exports = {
         if (!state.over) return null;
         if (state.score.length > 2) {
             const r = ranked(state.score, "high");
-            r.text = "First to " + WIN + " · " + state.history.length + " rounds";
+            r.text = "First to " + state.win + " · " + state.history.length + " rounds";
             return r;
         }
         const w = state.score[0] > state.score[1] ? 0 : 1;

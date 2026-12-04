@@ -1,10 +1,9 @@
 const { ranked, seats } = require("../rank");
 const SUITS = ["S", "H", "D", "C"];
-const MEMORIZE_MS = 10000;
 const PICK_MS = 30000;
 const REVEAL_MS = 6000;
 const FINAL_MS = 4000;
-const MAX_ROUNDS = 9;
+const SUDDEN = 5; // tied at the round limit: up to this many sudden-death rounds, then it's shared
 const NAMES = { 2: "2s", 3: "3s", 4: "4s", 5: "5s", 6: "6s", 7: "7s", 8: "8s", 9: "9s", 10: "10s", 11: "Jacks", 12: "Queens", 13: "Kings", 14: "Aces" };
 const HIGH = { 11: "Jack", 12: "Queen", 13: "King", 14: "Ace" };
 const one = (r) => HIGH[r] || String(r);
@@ -56,13 +55,13 @@ function deal(state, rng, ctx) {
     state.grid = deck.slice(0, 12);
     state.community = deck.slice(12, 15);
     state.picks = state.wins.map(() => null);
-    state.memorizeUntil = ctx.now() + MEMORIZE_MS;
+    state.memorizeUntil = ctx.now() + state.look * 1000;
     state.deadline = state.memorizeUntil + PICK_MS;
     const round = state.round;
-    ctx.later(MEMORIZE_MS, () => {
+    ctx.later(state.look * 1000, () => {
         if (state.round === round && state.phase === "memorize") state.phase = "pick";
     });
-    ctx.later(MEMORIZE_MS + PICK_MS + 300, () => {
+    ctx.later(state.look * 1000 + PICK_MS + 300, () => {
         if (state.round !== round || state.phase !== "pick") return;
         resolve(state, rng, ctx, true);
     });
@@ -95,7 +94,10 @@ function resolve(state, rng, ctx, timeout) {
         auto,
         timeout: !!timeout,
     };
-    const decided = state.wins.some((w) => w >= 2) || state.round >= MAX_ROUNDS;
+    const best = Math.max(...state.wins);
+    const alone = state.wins.filter((w) => w === best).length === 1;
+    const decided = best >= state.win || (state.round >= state.cap && alone) || state.round >= state.cap + SUDDEN;
+    state.sudden = !decided && state.round >= state.cap;
     if (decided) {
         ctx.later(FINAL_MS, () => {
             state.over = true;
@@ -117,8 +119,13 @@ module.exports = {
     players: [2, 8],
     evaluate,
     compare,
-    init({ rng, ctx, players = 2 }) {
-        const state = { round: 0, wins: seats(players).map(() => 0), phase: "pick", grid: [], community: [], picks: [], memorizeUntil: 0, deadline: 0, reveal: null, nextAt: null, over: false };
+    options: {
+        wins: { label: "First to", values: [1, 2, 3, 5], def: 2, unit: ["round win", "round wins"], icon: "🏆", say: "Best hand takes a round. Reach this many to win" },
+        cap: { label: "Round limit", values: [3, 5, 7, 9, 12], def: 9, unit: "rounds", icon: "🎲", say: "Nobody there yet? Most round wins takes it. Tied: sudden-death rounds" },
+        look: { label: "Memorize time", values: [10, 15, 20], def: 10, unit: "seconds", icon: "👀", say: "How long the cards stay face up" },
+    },
+    init({ rng, ctx, options = {}, players = 2 }) {
+        const state = { win: options.wins || 2, cap: options.cap || 9, look: options.look || 10, sudden: false, round: 0, wins: seats(players).map(() => 0), phase: "pick", grid: [], community: [], picks: [], memorizeUntil: 0, deadline: 0, reveal: null, nextAt: null, over: false };
         deal(state, rng, ctx);
         return state;
     },
@@ -133,6 +140,9 @@ module.exports = {
             locked: state.picks.map((x) => !!x),
             theyLocked: state.picks.every((x, s) => s === seat || x),
             wins: state.wins,
+            win: state.win,
+            cap: state.cap,
+            sudden: state.sudden,
             deadline: state.deadline,
             nextAt: state.nextAt,
             reveal: state.reveal,
@@ -142,7 +152,7 @@ module.exports = {
     tv(state) {
         const rv = state.phase === "reveal" ? state.reveal : null;
         return {
-            headline: "Round " + state.round + (state.phase === "memorize" ? " · memorize the cards" : state.phase === "pick" ? " · pick two" : ""),
+            headline: (state.sudden ? "Sudden death · round " : "Round ") + state.round + (state.phase === "memorize" ? " · memorize the cards" : state.phase === "pick" ? " · pick two" : ""),
             endAt: state.phase === "memorize" ? state.memorizeUntil : state.phase === "pick" ? state.deadline : null,
             scores: state.wins,
             status: state.picks.map((x, s) => (rv ? rv.hands[s].name + (rv.winner === s ? " 🏆" : "") : x ? "Locked in" : "")),

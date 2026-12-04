@@ -77,6 +77,7 @@ function pub(state) {
     return {
         phase: state.phase,
         size: SIZE,
+        maxLives: state.maxLives,
         round: state.round,
         len: FIRST + state.round,
         last: LAST,
@@ -100,8 +101,11 @@ module.exports = {
     quick: true,
     players: [1, 10],
     makePath,
-    init({ ctx, players = 2 }) {
-        const state = { round: 0, phase: "ready", path: [], answers: new Array(players).fill(null), lives: new Array(players).fill(LIVES), score: new Array(players).fill(0), cleared: new Array(players).fill(0), got: null, showAt: 0, deadline: ctx.now() + READY_MS };
+    options: {
+        lives: { label: "Lives", values: [1, 3, 5], def: 3, icon: "❤️", say: "A slip costs a life. Out of lives and you watch" },
+    },
+    init({ ctx, options = {}, players = 2 }) {
+        const state = { maxLives: options.lives || LIVES, round: 0, phase: "ready", path: [], answers: new Array(players).fill(null), lives: new Array(players).fill(options.lives || LIVES), score: new Array(players).fill(0), cleared: new Array(players).fill(0), got: null, showAt: 0, deadline: ctx.now() + READY_MS };
         ctx.later(READY_MS, () => show(state, ctx));
         return state;
     },

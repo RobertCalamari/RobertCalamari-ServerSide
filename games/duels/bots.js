@@ -233,7 +233,8 @@ function pricetagBot(v, k) {
                 best = set;
             }
         }
-        k.mem.plan = best;
+        // easy's random tries can all miss: then just the cheapest item
+        k.mem.plan = best.length ? best : [items.indexOf(Math.min(...items))];
     }
     const cart = v.cart;
     const off = cart.find((i) => !k.mem.plan.includes(i));

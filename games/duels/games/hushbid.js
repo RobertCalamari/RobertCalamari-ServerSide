@@ -25,9 +25,9 @@ function shuffle(rng, list) {
     return a;
 }
 
-function makeLots(rng) {
-    const box = shuffle(rng, [0, 1, 2, 3, 4, 5]).slice(0, 2);
-    return shuffle(rng, POOL).slice(0, LOTS).map(([name, icon], i) => {
+function makeLots(rng, n) {
+    const box = shuffle(rng, seats(n)).slice(0, 2);
+    return shuffle(rng, POOL).slice(0, n).map(([name, icon], i) => {
         const mystery = box.includes(i);
         return { name: mystery ? "Mystery crate" : name, icon: mystery ? "📦" : icon, value: mystery ? MYSTERY[Math.floor(rng() * MYSTERY.length)] : 2 + Math.floor(rng() * 8), mystery };
     });
@@ -63,7 +63,7 @@ function resolve(state, ctx) {
     const n = state.lot;
     ctx.later(REVEAL_MS, () => {
         if (state.lot !== n || state.phase !== "reveal") return;
-        if (state.lot >= LOTS - 1) state.phase = "done";
+        if (state.lot >= state.lots.length - 1) state.phase = "done";
         else startLot(state, ctx);
     });
 }
@@ -88,8 +88,11 @@ module.exports = {
     kind: "sim",
     quick: true,
     players: [3, 12],
-    init({ rng, ctx, players = 3 }) {
-        const state = { lots: makeLots(rng), coins: new Array(players).fill(COINS), points: new Array(players).fill(0), lot: -1, last: null };
+    options: {
+        lots: { label: "Lots", values: [4, 6, 8], def: 6, icon: "🔨", say: "Same 100-coin purse however many lots come up" },
+    },
+    init({ rng, ctx, options = {}, players = 3 }) {
+        const state = { lots: makeLots(rng, options.lots || LOTS), coins: new Array(players).fill(COINS), points: new Array(players).fill(0), lot: -1, last: null };
         startLot(state, ctx);
         return state;
     },
@@ -121,6 +124,6 @@ module.exports = {
         if (state.phase !== "done") return null;
         const best = Math.max(...state.points);
         const sold = state.lots.filter((l) => l.winner !== null).length;
-        return ranked(seats(state.points.length).map((s) => state.points[s] * 1000 + state.coins[s]), "high", "Top haul " + best + " points · " + sold + " of " + LOTS + " lots sold");
+        return ranked(seats(state.points.length).map((s) => state.points[s] * 1000 + state.coins[s]), "high", "Top haul " + best + " points · " + sold + " of " + state.lots.length + " lots sold");
     },
 };

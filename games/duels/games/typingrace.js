@@ -4,7 +4,6 @@
 // 3+ players: same rules, one car each; first to 2 rounds with a clear lead.
 const { ranked, seats } = require("../rank");
 const WIN = 2;
-const MAX_ROUNDS = 5;
 const COUNT_MS = 3000;
 const ROUND_MS = 45000;
 const PAUSE_MS = 4500;
@@ -100,10 +99,10 @@ The mailman delivered a letter from a penguin
 
 const norm = (s) => s.replace(/ /g, " ").toLowerCase();
 
-function pickSentences(rng) {
+function pickSentences(rng, max) {
     const pool = SENTENCES.slice();
     const out = [];
-    while (out.length < MAX_ROUNDS) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+    while (out.length < max) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
     return out;
 }
 
@@ -149,7 +148,7 @@ function endRound(state, ctx, now) {
         ms,
     });
     const best = Math.max(...state.score);
-    const over = (best >= WIN && state.score.filter((x) => x === best).length === 1) || state.round >= MAX_ROUNDS;
+    const over = (best >= state.win && state.score.filter((x) => x === best).length === 1) || state.round >= state.max;
     state.nextAt = over ? null : now + PAUSE_MS;
     const round = state.round;
     ctx.later(PAUSE_MS, () => {
@@ -166,8 +165,11 @@ module.exports = {
     quick: true,
     players: [2, 8],
     SENTENCES,
-    init({ rng, ctx, players = 2 }) {
-        const state = { round: 0, score: new Array(players).fill(0), history: [], sentences: pickSentences(rng) };
+    options: {
+        wins: { label: "First to", values: [1, 2, 3], def: 2, unit: ["round win", "round wins"], icon: "🏆", say: "Finish a sentence first to take a round" },
+    },
+    init({ options = {}, rng, ctx, players = 2 }) {
+        const state = { win: options.wins || WIN, max: (options.wins || WIN) * 2 + 1, round: 0, score: new Array(players).fill(0), history: [], sentences: pickSentences(rng, (options.wins || WIN) * 2 + 1) };
         startRound(state, ctx);
         return state;
     },
@@ -176,8 +178,8 @@ module.exports = {
         return {
             phase: state.phase,
             round: state.round,
-            win: WIN,
-            maxRounds: MAX_ROUNDS,
+            win: state.win,
+            maxRounds: state.max,
             score: state.score,
             history: state.history,
             startAt: state.startAt,
@@ -193,7 +195,7 @@ module.exports = {
     },
     tv(state) {
         const s = state.sentences[state.round - 1];
-        return { headline: state.phase === "count" ? "Round " + state.round + " · get ready" : s, endAt: state.phase === "play" ? state.endAt : null, scores: state.score, status: state.score.map((x, p) => Math.round((state.progress[p] / s.length) * 100) + "%" + (state.doneAt[p] !== null ? " 🏁" : "")), win: WIN };
+        return { headline: state.phase === "count" ? "Round " + state.round + " · get ready" : s, endAt: state.phase === "play" ? state.endAt : null, scores: state.score, status: state.score.map((x, p) => Math.round((state.progress[p] / s.length) * 100) + "%" + (state.doneAt[p] !== null ? " 🏁" : "")), win: state.win };
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || !Number.isInteger(p.round) || typeof p.text !== "string") return { error: "Bad move." };
@@ -228,7 +230,7 @@ module.exports = {
         const fast = (p) => Math.max(0, ...state.history.map((h) => h.wpm[p]));
         if (state.score.length > 2) {
             const r = ranked(state.score, "high");
-            r.text = state.history.length + " rounds · top speed " + Math.max(...seats(state.score.length).map(fast)) + " WPM";
+            r.text = state.history.length + (state.history.length === 1 ? " round" : " rounds") + " · top speed " + Math.max(...seats(state.score.length).map(fast)) + " WPM";
             return r;
         }
         const [a, b] = state.score;

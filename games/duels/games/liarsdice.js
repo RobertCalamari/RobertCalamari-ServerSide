@@ -94,7 +94,7 @@ function challenge(st, s, kind, ctx, auto) {
     else if (actual === b.q) gainer = s;
     else loser = s;
     if (loser !== null) st.count[loser]--;
-    if (gainer !== null && st.count[gainer] < DICE) st.count[gainer]++;
+    if (gainer !== null && st.count[gainer] < st.max) st.count[gainer]++;
     if (loser !== null && !st.count[loser]) st.outAt[loser] = st.out++;
     st.last = { round: st.round, kind, caller: s, bid: b, actual, loser, gainer, dice: st.dice, auto: !!auto };
     st.phase = "reveal";
@@ -135,10 +135,14 @@ module.exports = {
     kind: "turn",
     quick: false,
     players: [2, 8],
-    options: { timer: [true, false], spot: [true, false] },
+    options: {
+        timer: [true, false],
+        spot: { label: "Spot on! calls", values: [true, false], def: true, icon: "🎯", say: { true: "Call an exact bid to win a die back", false: "Simpler: just raise or call Liar!" } },
+        dice: { label: "Dice", values: [3, 4, 5], def: 5, unit: "each", icon: "🎲", say: "Fewer dice, quicker game" },
+    },
     beats,
     init({ rng, ctx, options, players = 2 }) {
-        const st = { n: players, count: new Array(players).fill(DICE), dice: [], round: 0, phase: "bid", turn: 0, tick: 0, bid: null, bids: [], deadline: null, last: null, out: 0, outAt: new Array(players).fill(null), afk: new Array(players).fill(0), timer: !options || options.timer !== false, spot: !options || options.spot !== false };
+        const st = { n: players, max: options && options.dice ? options.dice : DICE, count: new Array(players).fill(options && options.dice ? options.dice : DICE), dice: [], round: 0, phase: "bid", turn: 0, tick: 0, bid: null, bids: [], deadline: null, last: null, out: 0, outAt: new Array(players).fill(null), afk: new Array(players).fill(0), timer: !options || options.timer !== false, spot: !options || options.spot !== false };
         newRound(st, Math.floor(rng() * players), ctx);
         return st;
     },

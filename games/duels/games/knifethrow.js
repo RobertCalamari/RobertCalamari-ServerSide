@@ -37,9 +37,9 @@ function gapOf(a, b) {
     return Math.min(d, TAU - d);
 }
 
-function makeLogs(rng, n) {
+function makeLogs(rng, n, count) {
     const logs = [];
-    for (let i = 0; i < LOGS; i++) {
+    for (let i = 0; i < count; i++) {
         const obstacles = [];
         let tries = 0;
         while (obstacles.length < OBSTACLES[i] && tries++ < 200) {
@@ -94,9 +94,12 @@ module.exports = {
     quick: true,
     players: [2, 6],
     angle,
-    init({ rng, ctx, players = 2 }) {
+    options: {
+        logs: { label: "Logs", values: [3, 5], def: 5, icon: "🪵", say: { 3: "A shorter game: the three easier logs", 5: "Five logs, getting trickier" } },
+    },
+    init({ rng, ctx, options = {}, players = 2 }) {
         const state = {
-            logs: makeLogs(rng, players),
+            logs: makeLogs(rng, players, options.logs || LOGS),
             logIndex: 0,
             phase: "play",
             logStartAt: 0,

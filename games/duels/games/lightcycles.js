@@ -7,7 +7,6 @@ const TICK_MS = 110;
 const COUNT_MS = 3000;
 const PAUSE_MS = 3000;
 const WIN = 2;
-const MAX_ROUNDS = 5;
 const MAX_TICKS = 900;
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const OPP = { up: "down", down: "up", left: "right", right: "left" };
@@ -93,7 +92,7 @@ function endRound(state, ctx, winner, reason) {
     state.reason = reason;
     if (winner !== null) state.score[winner]++;
     state.history.push(winner);
-    if (state.score.some((x) => x >= WIN) || state.history.length >= Math.max(MAX_ROUNDS, state.score.length + 2)) {
+    if (state.score.some((x) => x >= state.win) || state.history.length >= Math.max(state.max, state.score.length + 2)) {
         state.nextAt = null;
         ctx.later(PAUSE_MS, () => { state.phase = "done"; });
         return;
@@ -111,8 +110,11 @@ module.exports = {
     kind: "live",
     quick: true,
     players: [2, 6],
-    init({ ctx, players = 2 }) {
-        const state = { round: 0, score: seats(players).map(() => 0), history: [], reason: null };
+    options: {
+        wins: { label: "First to", values: [1, 2, 3, 5], def: 2, unit: ["round win", "round wins"], icon: "🏆", say: "Last bike riding takes a round" },
+    },
+    init({ options = {}, ctx, players = 2 }) {
+        const state = { win: options.wins || WIN, max: (options.wins || WIN) * 2 + 1, round: 0, score: seats(players).map(() => 0), history: [], reason: null };
         startRound(state, ctx);
         return state;
     },
@@ -123,7 +125,7 @@ module.exports = {
             phase: state.phase,
             round: state.round,
             score: state.score,
-            win: WIN,
+            win: state.win,
             history: state.history,
             startAt: state.startAt,
             nextAt: state.nextAt,

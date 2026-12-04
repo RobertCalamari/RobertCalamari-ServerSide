@@ -258,10 +258,17 @@ module.exports = function attachDuels(io) {
         };
     }
 
-    // only options the game declares (options: { key: [default, ...allowed] }) reach init
+    // only options the game declares reach init: { key: [default, ...allowed] } or { key: { values, def, ... } }.
+    // A number off the list snaps to the nearest allowed one
     function pickOptions(g, given) {
         const out = {};
-        for (const [k, allowed] of Object.entries(g.options || {})) out[k] = given && allowed.includes(given[k]) ? given[k] : allowed[0];
+        for (const [k, o] of Object.entries(g.options || {})) {
+            const list = Array.isArray(o) ? o : o.values;
+            const def = Array.isArray(o) ? o[0] : list.includes(o.def) ? o.def : list[0];
+            const v = given ? given[k] : undefined;
+            const nums = list.every((x) => typeof x === "number");
+            out[k] = list.includes(v) ? v : nums && Number.isFinite(Number(v)) && v !== null && v !== "" ? list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)) : def;
+        }
         return out;
     }
 
