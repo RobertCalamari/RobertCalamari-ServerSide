@@ -9,6 +9,7 @@ const { seats, ranked } = require("../rank");
 const CFG = {
     chips: [30, 20, 50, 100], // starting stack (start option, first is the default)
     ante: { 20: 1, 30: 1, 50: 2, 100: 3 }, // ante each hand by starting stack, never more than you have
+    anteEvery: 5, // the ante goes up by that much again every this many hands
     deck: [[-1, 7], [1, 7], [2, 6], [3, 5], [4, 4], [5, 3], [6, 2], [7, 1]], // [value, count]: 35 cards, reshuffled every hand
     die: [5, 12], // the limit die: 8 sides, 5 to 12
     deal: 3, // cards each, one turned face up
@@ -50,6 +51,8 @@ const draw = (state) => ({ id: ++state.ids, v: state.deck.pop(), up: false });
 
 function newHand(state, ctx) {
     state.hand++;
+    const was = state.ante;
+    state.ante = state.base * (1 + Math.floor((state.hand - 1) / CFG.anteEvery));
     if (state.hand > 1) do state.dealer = (state.dealer + 1) % state.n; while (state.out[state.dealer] !== null);
     state.deck = freshDeck(ctx.rng);
     state.pot = 0;
@@ -76,6 +79,7 @@ function newHand(state, ctx) {
     state.roll = { n: state.limit, k: ++state.seq, at: ctx.now() };
     state.phase = "reveal";
     state.turn = -1;
+    if (state.hand > 1 && state.ante > was) note(state, -1, "The ante goes up to " + state.ante);
     note(state, -1, "Hand " + state.hand + ": everyone antes " + state.ante + ", the die rolls a limit of " + state.limit);
     clock(state, ctx, CFG.revealMs + CFG.rollMs, () => {
         live(state).forEach((s) => {
@@ -324,7 +328,7 @@ module.exports = {
         const start = CFG.chips.includes(options.chips) ? options.chips : CFG.chips[0];
         const per = () => new Array(n).fill(false);
         const state = {
-            n, start, ante: CFG.ante[start] || 1, timed: options.timer !== false, hands: options.length === "short" ? CFG.shortHands : 0,
+            n, start, ante: CFG.ante[start] || 1, base: CFG.ante[start] || 1, timed: options.timer !== false, hands: options.length === "short" ? CFG.shortHands : 0,
             ids: 0, seq: 0, tick: 0, hand: 0, dealer: Math.floor(rng() * n), phase: "reveal", limit: 0, roll: null, deck: [], pot: 0, high: 0,
             turn: -1, deadline: null, over: false, show: null, log: [],
             chips: new Array(n).fill(start), out: new Array(n).fill(null), bet: new Array(n).fill(0), put: new Array(n).fill(0),
