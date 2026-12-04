@@ -32,6 +32,7 @@ const HOST_MOVES = {
 const isBot = (s) => !!(s && s.bot);
 const HOST_GRACE_MS = 15000;
 const graceOf = (room) => (room.trip ? 120000 : HOST_GRACE_MS);
+const EMPTY_MS = 20 * 60 * 1000;
 
 function mulberry32(seed) {
     let a = seed >>> 0;
@@ -76,11 +77,20 @@ const active = (room, game) => (room.group ? room.seats.map((s, i) => (s && s.co
 
 module.exports = function attachDuels(io) {
     const nsp = io.of("/duels");
-    startSweeper(rooms, (code) => {
-        const r = rooms.get(code);
-        if (r) r.timers.forEach(clearTimeout);
-        if (r && r.botLoop) clearInterval(r.botLoop);
-    });
+    const stop = (r) => {
+        if (!r) return;
+        r.timers.forEach(clearTimeout);
+        if (r.botLoop) clearInterval(r.botLoop);
+    };
+    const close = (code) => { stop(rooms.get(code)); rooms.delete(code); };
+    startSweeper(rooms, (code, r) => stop(r));
+    // nobody on a phone or TV for EMPTY_MS and the room is put to rest, so the code doesn't hang around.
+    // A room whose people are off in another game's page keeps the long idle limit instead.
+    setInterval(safe(() => rooms.forEach((r, code) => {
+        if (r.trip || r.seats.some((s) => s && s.connected && !isBot(s)) || r.tvs.some((t) => t.connected)) return void (r.emptyAt = null);
+        if (!r.emptyAt) r.emptyAt = Date.now();
+        else if (Date.now() - r.emptyAt >= EMPTY_MS) close(code);
+    })), 60 * 1000).unref();
     // a room whose people are off in another game isn't idle
     setInterval(() => rooms.forEach((r) => { if (r.trip && r.seats.some((s) => s && s.connected && !isBot(s))) r.touched = Date.now(); }), 5 * 60 * 1000).unref();
 
@@ -345,7 +355,7 @@ module.exports = function attachDuels(io) {
         socket.on("duel:join", safe((data, ack) => {
             if (typeof ack !== "function") return;
             const r = rooms.get(cleanCode(data && data.code));
-            if (!r) return ack({ ok: false, error: "That room code doesn't exist.", where: findRoom(cleanCode(data && data.code)) });
+            if (!r) return ack({ ok: false, error: "No room with that code. It may have ended.", where: findRoom(cleanCode(data && data.code)) });
             if (data && data.group !== undefined && !!data.group !== r.group) {
                 return ack({ ok: false, error: r.group ? "That's a Game Night room. Join it at /gamenight." : "That's a 1v1 Duels room. Join it at /duels." });
             }
@@ -385,7 +395,7 @@ module.exports = function attachDuels(io) {
         socket.on("duel:tv", safe((data, ack) => {
             if (typeof ack !== "function" || room) return;
             const r = rooms.get(cleanCode(data && data.code));
-            if (!r) return ack({ ok: false, error: "That room code doesn't exist.", where: findRoom(cleanCode(data && data.code)) });
+            if (!r) return ack({ ok: false, error: "No room with that code. It may have ended.", where: findRoom(cleanCode(data && data.code)) });
             if (!r.group) return ack({ ok: false, error: "TV screens are for Game Night rooms." });
             const key = String((data && data.key) || "");
             tv = r.tvs.find((t) => key && t.key === key);
@@ -583,6 +593,8 @@ module.exports = function attachDuels(io) {
             passHost(r);
             room = null;
             seat = null;
+            // the last person out turns off the lights (bots don't count)
+            if (!r.seats.some((s) => s && !isBot(s))) return close(r.code);
             broadcast(r);
         }));
 

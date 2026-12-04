@@ -55,7 +55,7 @@ function startSweeper(rooms, onDelete) {
         for (const [code, room] of rooms) {
             if (now - room.touched > IDLE_MS) {
                 rooms.delete(code);
-                if (onDelete) onDelete(code);
+                if (onDelete) onDelete(code, room);
             }
         }
     }, 10 * 60 * 1000);
