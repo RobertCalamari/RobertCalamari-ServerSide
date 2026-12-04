@@ -28,7 +28,8 @@ const PANTRY = 25;
 const PANTRY_UP = 10;
 const THINGS = 15; // fences, traps and the like each player can have out at once
 // every limit grows with the island's crowd but stays put, so even 8 players stay smooth
-const start = (n) => (n >= 7 ? 7 : 8);
+// every colony starts small: 3 grown-ups and a baby (a bunny baby forages straight away, like any bunny baby)
+const START = 3;
 const denBase = (n) => (n >= 7 ? 9 : n >= 5 ? 10 : 12);
 const denUp = (n) => (n >= 7 ? 3 : 4);
 const bushCap = (n) => 8 + 5 * n;
@@ -301,7 +302,8 @@ function addBush(state, p, k, ready, food) {
 function startGame(state, ctx) {
     const rng = ctx.rng;
     seats(state.n).forEach((s) => {
-        for (let k = 0; k < start(state.n); k++) addCritter(state, s, rng);
+        for (let k = 0; k < START; k++) addCritter(state, s, rng);
+        addCritter(state, s, rng, !perk(state, s, "bunny"));
     });
     startBuild(state, ctx);
 }
