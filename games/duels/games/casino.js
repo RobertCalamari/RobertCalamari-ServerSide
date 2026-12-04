@@ -16,7 +16,6 @@ const TABLES = 4;
 const CAP = 50; // no single payout over 50× the bet
 const FEED = 30;
 const SHOW = { roulette: 7000, horses: 9500, wheel: 6500, craps: 7000, crash: 4000 };
-const HIGH = { min: 250, max: 10000 };
 const LOAN = { chips: 100, owe: 170 };
 const SPECIAL_COUNT = 5;
 const BACK = 40; // donated chips that bring a knocked-out player back
@@ -35,7 +34,7 @@ const FIN_SHOW = 9000;
 const tableMax = (round) => Math.min(500, 50 * (round + 1));
 // Market Crash: someone else bought it, your max is halved
 const limits = (state, s) => {
-    const base = state.room[s] === "high" ? HIGH : { min: MIN, max: tableMax(state.round) };
+    const base = { min: MIN, max: tableMax(state.round) };
     const crashed = state.now && state.now.market && state.now.market.some((b) => b !== s);
     return crashed ? { min: base.min, max: Math.max(base.min, Math.floor(base.max / 2)) } : base;
 };
@@ -595,10 +594,6 @@ function settle(state, s, g, stake, ret, out, text, ctx) {
     else if (won <= -40) feed(state, s, N(s) + " lost " + -won + " at " + GAMES[g].name, "bad");
     if (won >= 100 || (stake >= 10 && back / stake >= 10)) shout(state, s, "💰 " + N(s) + " just won " + won + " at " + GAMES[g].name + (stake ? " (" + r2(back / stake) + "×)" : "") + "!", "good");
     else if (won <= -100) shout(state, s, "💸 " + N(s) + " just lost " + -won + " at " + GAMES[g].name, "bad");
-    if (state.room[s] === "high" && state.chips[s] < HIGH.min) {
-        state.room[s] = "main";
-        feed(state, s, N(s) + " got walked out of the High Roller room", "bad");
-    }
     return won;
 }
 
@@ -659,8 +654,8 @@ function bet(state, s, p, ctx) {
     const G = GAMES[g];
     const amount = p.amount;
     const lim = limits(state, s);
-    if (!Number.isInteger(amount) || amount < lim.min) return { error: "Bet at least " + lim.min + (state.room[s] === "high" ? " in the High Roller room." : ".") };
-    if (amount > lim.max) return { error: "Table max is " + lim.max + (state.room[s] === "high" ? "." : " this round. Bigger bets are in the High Roller room.") };
+    if (!Number.isInteger(amount) || amount < lim.min) return { error: "Bet at least " + lim.min + "." };
+    if (amount > lim.max) return { error: "Table max is " + lim.max + " this round." };
     const sel = G.sel(p.sel);
     if (sel === null || sel === undefined) return { error: "Pick your bet first." };
     if (G.shared) {
@@ -963,7 +958,6 @@ function pub(state, seat) {
         deals: state.phase === "play" ? dealsView(state) : null,
         room: state.room,
         tableMax: tableMax(Math.max(0, state.round)),
-        high: HIGH,
         resolveDone: resolving ? state.resolveDone : null,
         jackpot: state.jackpot,
         market: state.now.market,
@@ -1099,11 +1093,7 @@ module.exports = {
             if (state.out[s]) return { error: "You're out. Heckle from the rail." };
             if (state.sess[s]) return { error: "Finish your hand first." };
             if (riding(state, s)) return { error: "Wait for your bet to finish." };
-            if (p.room === "high") {
-                if (state.chips[s] < HIGH.min) return { error: "The High Roller room needs " + HIGH.min + " chips to get in." };
-                state.room[s] = "high";
-                feed(state, s, N(s) + " walked into the High Roller room 💎", "good");
-            } else state.room[s] = "main";
+            state.room[s] = "main";
             return { ok: true };
         }
         if (state.paused[s]) return { error: state.paused[s] === "shot" ? "Take your shot first!" : "Finish your drink first!" };
