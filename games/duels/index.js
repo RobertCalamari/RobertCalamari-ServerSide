@@ -172,7 +172,7 @@ module.exports = function attachDuels(io) {
         }
         const players = room.seats.map((s, i) => (s ? { name: s.name, connected: s.connected, avatar: Number.isInteger(s.avatar) ? s.avatar : i % AVATARS, bot: s.bot ? s.bot.level : undefined, watch: s.watch || undefined } : null));
         const tvs = room.tvs.filter((t) => t.connected).length;
-        if (lite) return { lite: true, code: room.code, seat, players, host: room.host, tvs, match, trip: room.trip, serverNow: Date.now(), notice: null };
+        if (lite) return { lite: true, code: room.code, seat, players, host: room.host, tvs, match, trip: room.trip, howto: room.howto || null, serverNow: Date.now(), notice: null };
         return {
             code: room.code,
             group: room.group,
@@ -184,6 +184,7 @@ module.exports = function attachDuels(io) {
             match,
             gauntlet: room.gauntlet,
             pick: room.pick,
+            howto: room.howto || null,
             trip: room.trip,
             trips: TRIPS,
             botGames: Object.keys(BOTS),
@@ -290,6 +291,7 @@ module.exports = function attachDuels(io) {
         clearTimers(room);
         const seed = Math.floor(Math.random() * 2 ** 31);
         const no = ++room.matchNo;
+        room.howto = null;
         room.match = { no, game: gameId, players, seed, rng: mulberry32(seed), state: null, result: null, startedAt: Date.now(), options };
         room.match.state = g.init({ seed, rng: room.match.rng, options, ctx: ctxFor(room, no), players: players.length });
         check(room);
@@ -420,6 +422,17 @@ module.exports = function attachDuels(io) {
             if (id !== null && !GAMES[id] && !TRIPS.includes(id)) return;
             if (room.pick === id) return;
             room.pick = id;
+            touch();
+            broadcast(room);
+        }));
+
+        // the host plays a game's how-to slides on the room's TV: { game, step, on }, or { game: null } to take them off.
+        // at is when that step started, so the TV and the host's phone agree on which slide is up.
+        socket.on("duel:howto", safe((data) => {
+            if (!room || !room.group || !picker()) return;
+            const game = data && typeof data.game === "string" ? data.game.slice(0, 30) : null;
+            const step = Math.max(0, Math.min(200, Math.floor(Number(data && data.step) || 0)));
+            room.howto = game ? { game, step, on: data.on !== false, at: Date.now() } : null;
             touch();
             broadcast(room);
         }));
