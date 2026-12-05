@@ -1708,7 +1708,14 @@ function hitstayBot(v, k) {
     return { move: call, wait };
 }
 
+// hex city: hexcity/brain.js values every plot on every spot by what it would score right now
+function hexBot(v, k) {
+    const m = require("./hexcity/brain").choose(G("hexcity"), k.state, k.seat, k.rng, k.level);
+    return m ? { move: m, wait: m.a === "ans" ? think(k, [1200, 2600], [800, 1800]) : think(k, [1500, 4000], [1000, 2600]) } : null;
+}
+
 const BOTS = {
+    hexcity: hexBot,
     hitstay: hitstayBot,
     tallytowers: tallyBot,
     critters: critterBot,

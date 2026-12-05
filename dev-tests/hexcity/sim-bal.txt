@@ -1,0 +1,9 @@
+games 70 stuck 0 avg ms/game 3116
+rounds avg 35.6 min 22 max 56
+winner points avg 10.5 ended by points 65 by pile 5
+money at end avg 54.9
+seat wins (odd seats are hard bots) {"2p":[4,10],"3p":[5,5,4],"4p":[2,1,5,6],"5p":[0,5,2,4,3],"6p":[1,1,0,5,1,6]}
+placed (top 15) start:280 glue:257 bulk:106 blackmkt:105 road:101 slums:100 wallst:100 whitehouse:99 playground:99 vineyard:97 market:96 stock:94 club:93 bank:92 foreman:92
+never placed -
+errors none
+balance written
