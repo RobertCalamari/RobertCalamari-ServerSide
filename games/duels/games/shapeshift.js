@@ -76,19 +76,24 @@ function endRound(state, ctx) {
         state.points[s] += pts;
     }
     state.phase = "reveal";
-    state.revealAt = ctx.now() + REVEAL_MS;
     const run = ++state.run;
-    ctx.later(REVEAL_MS, () => {
-        if (state.run !== run) return;
-        if (state.round + 1 >= ROUNDS) state.phase = "done";
-        else startRound(state, ctx);
-    });
+    // solo: the answers stay up until you tap Continue
+    state.hold = state.n === 1;
+    state.revealAt = state.hold ? null : ctx.now() + REVEAL_MS;
+    if (!state.hold) ctx.later(REVEAL_MS, () => state.run === run && state.phase === "reveal" && advance(state, ctx));
+}
+
+function advance(state, ctx) {
+    state.hold = false;
+    if (state.round + 1 >= ROUNDS) state.phase = "done";
+    else startRound(state, ctx);
 }
 
 function pub(state) {
     const t = state.target;
     return {
         phase: state.phase,
+        hold: state.phase === "reveal" && !!state.hold,
         round: state.round,
         rounds: ROUNDS,
         dims: [W, H],
@@ -130,6 +135,11 @@ module.exports = {
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object") return { error: "Bad move." };
+        if (p.act === "next") {
+            if (state.phase !== "reveal" || !state.hold) return { ok: true, quiet: true };
+            advance(state, ctx);
+            return { ok: true };
+        }
         if (p.act === "skip") {
             if (!ctx.host) return { error: "Only the host can move on." };
             if (state.phase !== "play") return { ok: true, quiet: true };

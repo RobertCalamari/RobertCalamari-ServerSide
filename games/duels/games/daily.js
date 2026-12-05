@@ -32,7 +32,7 @@ const KINDS = {
         label: "Digit Target",
         icon: "🎯",
         limit: 120000,
-        rules: "Hit the target with the four digits and + − × ÷ ( ) !, each digit once. Exact = 60 plus up to 40 for speed; within 1 = 40, within 5 = 25, within 10 = 10.",
+        rules: "Hit the target using all four digits once each, with + − × ÷ ( ) !. Exact = 60 plus up to 40 for speed; within 1 = 40, within 5 = 25, within 10 = 10.",
         make: (rng) => target.makeRound(rng, 3),
         seat: () => ({ best: null, last: null, tries: 0 }),
         pub: (z) => ({ digits: z.digits, target: z.target }),
@@ -55,16 +55,19 @@ const KINDS = {
         label: "Word Ladder",
         icon: "🪜",
         limit: 180000,
-        rules: "Change one letter at a time to reach the target; every step must be a real word. Getting there = 50, plus up to 25 for the shortest ladder (−5 a step over) and up to 25 for speed.",
+        rules: "Change one letter at a time to reach the target; every step must be a real word. 4 undos. Getting there = 50, plus up to 25 for the shortest ladder (−5 a step over) and up to 25 for speed.",
         make: (rng, day) => pickLadder(rng, day % 2 ? 5 : 4, 5, 7),
-        seat: (z) => ({ chain: [z.start] }),
-        pub: (z) => ({ start: z.start, target: z.target, best: z.path.length - 1 }),
-        after: (z) => ({ path: z.path }),
-        mine: (m) => ({ chain: m.chain }),
+        seat: (z) => ({ chain: [z.start], undos: 4 }),
+        pub: (z) => ({ start: z.start, target: z.target }),
+        after: (z) => ({ path: z.path, best: z.path.length - 1 }),
+        mine: (m) => ({ chain: m.chain, undos: m.undos }),
         move(z, m, p) {
             if (p.act === "out") return { finish: true };
             if (p.act === "undo") {
-                if (m.chain.length > 1) m.chain.pop();
+                if (m.chain.length < 2) return {};
+                if (m.undos <= 0) return { error: "No undos left." };
+                m.undos--;
+                m.chain.pop();
                 return {};
             }
             if (typeof p.w !== "string" || p.w.length > 10) return { error: "Bad word." };
@@ -220,7 +223,7 @@ module.exports = {
     name: "Daily Puzzle",
     kind: "race",
     quick: true,
-    players: [1, 10],
+    players: [1, 1],
     KINDS,
     dateOf,
     puzzleFor,

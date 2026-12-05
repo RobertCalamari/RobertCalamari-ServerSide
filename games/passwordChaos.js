@@ -180,8 +180,12 @@ module.exports = function attachPasswordChaos(io) {
             for (const p of room.players.values()) sendMine(room, p);
         }));
 
-        socket.on("host:next", safe(() => {
+        socket.on("host:next", safe((data) => {
             if (!isHost() || room.phase !== "playing") return;
+            // everyone has to pass first; with a group the host can skip the stragglers once someone has
+            const here = [...room.players.values()].filter((p) => p.connected);
+            const passing = here.filter((p) => p.passedAt).length;
+            if (here.length && passing < here.length && !(data && data.force && here.length > 1 && passing > 0)) return;
             // Score the round that just ended: 3 / 2 / 1 for the first three to pass, 1 for everyone else who passed.
             const passed = [...room.players.values()].filter((p) => p.passedAt).sort((a, b) => a.passedAt - b.passedAt);
             passed.forEach((p, i) => (p.score += Math.max(1, 3 - i)));

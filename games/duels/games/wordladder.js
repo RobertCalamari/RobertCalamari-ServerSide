@@ -1,13 +1,14 @@
 // Word Ladder: turn the start word into the target one letter at a time, every step a real word. Three ladders (4, 4,
 // then 5 letters), 90 seconds each. Reaching the target = 10, plus up to 5 for matching the shortest ladder (−1 per
 // extra step), up to 5 for speed, and +2 for getting there first in a group. The shortest ladder is only shown after
-// the round. options.timer = false (casual): no clock or speed points; a round ends once everyone is done or gives up.
+// the round. Four undos for the whole game. options.timer = false (casual): no clock or speed points; a round ends once everyone is done or gives up.
 const { ranked, seats } = require("../rank");
 const { pickLadder, badStep } = require("../ladder");
 const ROUNDS = [[4, 4, 5], [4, 5, 6], [5, 4, 6]];
 const READY_MS = 3000;
 const ASK_MS = 90000;
 const REVEAL_MS = 8000;
+const UNDOS = 4;
 
 function ask(state, ctx) {
     const r = state.rounds[state.index];
@@ -39,16 +40,20 @@ function reveal(state, ctx) {
         state.score[s] += g;
         if (state.doneAt[s] !== null) state.solved[s]++;
     });
-    state.deadline = ctx.now() + REVEAL_MS;
     const i = state.index;
-    ctx.later(REVEAL_MS, () => {
-        if (state.index !== i || state.phase !== "reveal") return;
-        if (i + 1 >= state.rounds.length) state.phase = "done";
-        else {
-            state.index++;
-            ask(state, ctx);
-        }
-    });
+    // solo: the answers stay up until you tap Continue
+    state.hold = state.score.length === 1;
+    state.deadline = state.hold ? null : ctx.now() + REVEAL_MS;
+    if (!state.hold) ctx.later(REVEAL_MS, () => state.index === i && state.phase === "reveal" && advance(state, ctx));
+}
+
+function advance(state, ctx) {
+    state.hold = false;
+    if (state.index + 1 >= state.rounds.length) state.phase = "done";
+    else {
+        state.index++;
+        ask(state, ctx);
+    }
 }
 
 function pub(state) {
@@ -57,6 +62,7 @@ function pub(state) {
     const live = state.phase !== "ready";
     return {
         phase: state.phase,
+        hold: state.phase === "reveal" && !!state.hold,
         index: state.index,
         total: state.rounds.length,
         timed: state.timed,
@@ -64,7 +70,7 @@ function pub(state) {
         len: r.start.length,
         start: live ? r.start : null,
         target: live ? r.target : null,
-        best: live ? r.path.length - 1 : null,
+        best: shown ? r.path.length - 1 : null,
         score: state.score,
         steps: state.chains.map((c) => c.length - 1),
         done: state.doneAt.map((d) => d !== null),
@@ -90,13 +96,13 @@ module.exports = {
             avoid.push(...l.path);
             return l;
         });
-        const state = { rounds, index: 0, phase: "ready", timed: options.timer !== false, chains: seats(players).map(() => [rounds[0].start]), doneAt: new Array(players).fill(null), out: new Array(players).fill(false), first: null, got: null, score: new Array(players).fill(0), solved: new Array(players).fill(0), askAt: 0, deadline: ctx.now() + READY_MS };
+        const state = { rounds, index: 0, phase: "ready", timed: options.timer !== false, chains: seats(players).map(() => [rounds[0].start]), doneAt: new Array(players).fill(null), out: new Array(players).fill(false), first: null, got: null, score: new Array(players).fill(0), solved: new Array(players).fill(0), undos: new Array(players).fill(UNDOS), askAt: 0, deadline: ctx.now() + READY_MS };
         ctx.later(READY_MS, () => ask(state, ctx));
         return state;
     },
     view(state, seat) {
         const v = pub(state);
-        v.mine = { chain: state.chains[seat], done: state.doneAt[seat] !== null, out: state.out[seat] };
+        v.mine = { chain: state.chains[seat], done: state.doneAt[seat] !== null, out: state.out[seat], undos: state.undos[seat] };
         return v;
     },
     tv(state) {
@@ -104,6 +110,11 @@ module.exports = {
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || p.q !== state.index) return { error: "Bad move." };
+        if (p.act === "next") {
+            if (state.phase !== "reveal" || !state.hold) return { ok: true, quiet: true };
+            advance(state, ctx);
+            return { ok: true };
+        }
         if (state.phase !== "ask") return { error: "Round's over." };
         if (p.act === "skip") {
             if (state.timed || !ctx.host) return { error: "Only the host can skip." };
@@ -117,6 +128,8 @@ module.exports = {
             state.out[seat] = true;
         } else if (p.act === "undo") {
             if (chain.length < 2) return { ok: true, quiet: true };
+            if (state.undos[seat] <= 0) return { error: "No undos left." };
+            state.undos[seat]--;
             chain.pop();
         } else {
             if (typeof p.w !== "string" || p.w.length > 10) return { error: "Bad word." };

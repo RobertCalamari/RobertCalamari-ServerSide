@@ -37,22 +37,27 @@ function reveal(state, ctx) {
         state.totalMs[s] += state.doneAt[s];
         state.totalMoves[s] += state.moves[s];
     });
-    state.deadline = ctx.now() + REVEAL_MS;
     const i = state.index;
-    ctx.later(REVEAL_MS, () => {
-        if (state.index !== i || state.phase !== "reveal") return;
-        if (i + 1 >= state.rounds.length) state.phase = "done";
-        else {
-            state.index++;
-            ask(state, ctx);
-        }
-    });
+    // solo: the answers stay up until you tap Continue
+    state.hold = state.score.length === 1;
+    state.deadline = state.hold ? null : ctx.now() + REVEAL_MS;
+    if (!state.hold) ctx.later(REVEAL_MS, () => state.index === i && state.phase === "reveal" && advance(state, ctx));
+}
+
+function advance(state, ctx) {
+    state.hold = false;
+    if (state.index + 1 >= state.rounds.length) state.phase = "done";
+    else {
+        state.index++;
+        ask(state, ctx);
+    }
 }
 
 function pub(state) {
     const r = state.rounds[state.index];
     return {
         phase: state.phase,
+        hold: state.phase === "reveal" && !!state.hold,
         index: state.index,
         total: state.rounds.length,
         timed: state.timed,
@@ -101,6 +106,11 @@ module.exports = {
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || p.q !== state.index) return { error: "Bad move." };
+        if (p.act === "next") {
+            if (state.phase !== "reveal" || !state.hold) return { ok: true, quiet: true };
+            advance(state, ctx);
+            return { ok: true };
+        }
         if (state.phase !== "ask") return { error: "Round's over." };
         if (p.act === "skip") {
             if (state.timed || !ctx.host) return { error: "Only the host can skip." };

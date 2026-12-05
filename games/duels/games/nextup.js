@@ -145,16 +145,20 @@ function reveal(state, ctx) {
         state.score[s] += g;
         if (g) state.right[s]++;
     });
-    state.deadline = ctx.now() + REVEAL_MS;
     const i = state.index;
-    ctx.later(REVEAL_MS, () => {
-        if (state.index !== i || state.phase !== "reveal") return;
-        if (i + 1 >= state.questions.length) state.phase = "done";
-        else {
-            state.index++;
-            ask(state, ctx);
-        }
-    });
+    // solo: the answers stay up until you tap Continue
+    state.hold = state.score.length === 1;
+    state.deadline = state.hold ? null : ctx.now() + REVEAL_MS;
+    if (!state.hold) ctx.later(REVEAL_MS, () => state.index === i && state.phase === "reveal" && advance(state, ctx));
+}
+
+function advance(state, ctx) {
+    state.hold = false;
+    if (state.index + 1 >= state.questions.length) state.phase = "done";
+    else {
+        state.index++;
+        ask(state, ctx);
+    }
 }
 
 function pub(state) {
@@ -162,6 +166,7 @@ function pub(state) {
     const shown = state.phase === "reveal";
     return {
         phase: state.phase,
+        hold: state.phase === "reveal" && !!state.hold,
         index: state.index,
         total: state.questions.length,
         deadline: state.deadline,
@@ -203,6 +208,11 @@ module.exports = {
         return pub(state);
     },
     move(state, seat, p, ctx) {
+        if (p && p.act === "next" && p.q === state.index) {
+            if (state.phase !== "reveal" || !state.hold) return { ok: true, quiet: true };
+            advance(state, ctx);
+            return { ok: true };
+        }
         const c = p && p.choice;
         if (!p || p.q !== state.index || !Number.isInteger(c) || c < 0 || c > 3) return { error: "Pick an answer." };
         if (state.phase !== "ask") return { ok: true, quiet: true };

@@ -1,9 +1,10 @@
-// Digit Target: four digits and a target number. Build a sum that hits it with + − × ÷ ! and brackets, using each digit
-// at most once; digits next to each other join up (4 then 5 = 45). Five rounds of 60 seconds. Exact = 10 (first exact
+// Digit Target: four digits and a target number. Build a sum that hits it with + − × ÷ ! and brackets, using all four
+// digits once each; digits next to each other join up (4 then 5 = 45). Five rounds of 60 seconds. Exact = 10 (first exact
 // +2), within 1 = 7, within 5 = 5, within 10 = 2. Your closest try counts. One way to hit it is shown after each round.
 // No hints while playing: nobody sees what a sum comes to (or how close it is) until the round is over.
 // ! is a postfix factorial of a whole number 0..10 (a number or a bracket); 3!! is (3!)! = 720, 4!! is too big.
-// Targets are always reachable without !. options.timer = false (casual): no clock; a round ends once everyone has hit
+// Targets always need all four digits and a × or ÷ (never just ab + c + d), and can be hit without ! or joined digits.
+// options.timer = false (casual): no clock; a round ends once everyone has hit
 // it or given up, or the host skips it.
 const { ranked, seats } = require("../rank");
 const ROUNDS = 5;
@@ -32,7 +33,7 @@ function calc(a, op, b) {
 const FACT = [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880, 3628800];
 const BIG = 1e15;
 
-function solve(digits) {
+function solve(digits, { join = true, full = false } = {}) {
     const memo = {};
     const add = (out, v, e, p) => {
         if (!v || Math.abs(v[0]) > 1e6 || v[1] > 1e4) return;
@@ -48,7 +49,7 @@ function solve(digits) {
         const out = {};
         const idx = seats(digits.length).filter((i) => mask & (1 << i));
         for (const p of perms(idx)) {
-            if (p.length > 1 && digits[p[0]] === 0) continue;
+            if (p.length > 1 && (!join || digits[p[0]] === 0)) continue;
             const s = p.map((i) => digits[i]).join("");
             add(out, [Number(s), 1], s, 3);
         }
@@ -66,7 +67,7 @@ function solve(digits) {
         return (memo[mask] = out);
     }
     const best = {};
-    for (let m = 1; m < 1 << digits.length; m++) {
+    for (let m = full ? (1 << digits.length) - 1 : 1; m < 1 << digits.length; m++) {
         for (const x of Object.values(R(m))) {
             if (x.v[1] !== 1) continue;
             const k = x.v[0];
@@ -81,19 +82,24 @@ function makeRound(rng, i) {
     for (;;) {
         const digits = [];
         while (digits.length < 4) {
-            const d = Math.floor(rng() * 10);
-            if (d === 0 && digits.includes(0)) continue;
-            digits.push(d);
+            const d = 1 + Math.floor(rng() * 9);
+            if (digits.filter((x) => x === d).length < 2) digits.push(d);
         }
-        const best = solve(digits);
-        // skip targets you can just read off the tiles
-        const plain = new Set();
-        const read = (n, used) => {
-            plain.add(n);
-            digits.forEach((d, j) => { if (!used.includes(j) && n < 1000) read(n * 10 + d, used.concat(j)); });
+        // the answer uses all four single digits and has a times or divide in it
+        const best = solve(digits, { join: false, full: true });
+        // too easy: anything made only by adding or taking away the tiles, however they're joined (ab + c + d, abc - d…)
+        const easy = new Set();
+        const split = (rest, total) => {
+            if (!rest.length) return easy.add(total);
+            for (let n = 1; n <= rest.length; n++) {
+                const x = Number(rest.slice(0, n).join(""));
+                split(rest.slice(n), total + x);
+                if (total) split(rest.slice(n), total - x);
+            }
         };
-        digits.forEach((d, j) => read(d, [j]));
-        const ok = Object.keys(best).map(Number).filter((t) => t >= lo && t <= hi && !plain.has(t));
+        const perms = (a) => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms(a.filter((_, j) => j !== i)).map((r) => [x, ...r])));
+        perms(digits).forEach((p) => split(p, 0));
+        const ok = Object.keys(best).map(Number).filter((t) => t >= lo && t <= hi && !easy.has(t) && /[×÷]/.test(best[t].e));
         if (ok.length < 3) continue;
         const target = ok[Math.floor(rng() * ok.length)];
         return { digits, target, how: best[target].e };
@@ -169,6 +175,7 @@ function evaluate(tokens, digits) {
     try {
         const v = expr();
         if (at !== tokens.length) fail("Something's out of place.");
+        if (used.size < digits.length) fail("Use all four digits.");
         return { v, used: used.size };
     } catch (e) {
         return { error: e.message };
@@ -197,16 +204,20 @@ function reveal(state, ctx) {
     state.phase = "reveal";
     state.got = state.best.map((b, s) => (b ? worth(b.gap) + (state.first === s ? 2 : 0) : 0));
     state.got.forEach((g, s) => (state.score[s] += g));
-    state.deadline = ctx.now() + REVEAL_MS;
     const i = state.index;
-    ctx.later(REVEAL_MS, () => {
-        if (state.index !== i || state.phase !== "reveal") return;
-        if (i + 1 >= state.rounds.length) state.phase = "done";
-        else {
-            state.index++;
-            ask(state, ctx);
-        }
-    });
+    // solo: the answers stay up until you tap Continue
+    state.hold = state.score.length === 1;
+    state.deadline = state.hold ? null : ctx.now() + REVEAL_MS;
+    if (!state.hold) ctx.later(REVEAL_MS, () => state.index === i && state.phase === "reveal" && advance(state, ctx));
+}
+
+function advance(state, ctx) {
+    state.hold = false;
+    if (state.index + 1 >= state.rounds.length) state.phase = "done";
+    else {
+        state.index++;
+        ask(state, ctx);
+    }
 }
 
 function pub(state) {
@@ -214,6 +225,7 @@ function pub(state) {
     const shown = state.phase === "reveal" || state.phase === "done";
     return {
         phase: state.phase,
+        hold: state.phase === "reveal" && !!state.hold,
         index: state.index,
         total: state.rounds.length,
         timed: state.timed,
@@ -263,6 +275,11 @@ module.exports = {
     },
     move(state, seat, p, ctx) {
         if (!p || typeof p !== "object" || p.q !== state.index) return { error: "Bad move." };
+        if (p.act === "next") {
+            if (state.phase !== "reveal" || !state.hold) return { ok: true, quiet: true };
+            advance(state, ctx);
+            return { ok: true };
+        }
         if (state.phase !== "ask") return { error: "Round's over." };
         if (p.act === "skip") {
             if (state.timed || !ctx.host) return { error: "Only the host can skip." };

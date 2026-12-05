@@ -62,7 +62,7 @@ for (const [kind, date] of Object.entries(byKind)) {
     mv(1, { act: "done" });
   } else if (kind === "ladder") {
     const v = D.view(st, 2);
-    check(kind + ": start/target/best only", v.puzzle.start === z.start && v.puzzle.best === z.path.length - 1 && !JSON.stringify(v).includes('"path"') && !blob(2).includes(JSON.stringify(z.path.slice(1, -1))));
+    check(kind + ": start/target/best only", v.puzzle.start === z.start && v.puzzle.best === undefined && !JSON.stringify(v).includes('"path"') && !blob(2).includes(JSON.stringify(z.path.slice(1, -1))));
     check(kind + ": shortest verified", bfs(z.start, (x) => x.length === z.start.length && require(S + "words.js").VALID.has(x), 9).dist[z.target] === z.path.length - 1);
     const L = z.start.length;
     check(kind + ": two letters refused", /exactly one/.test(mv(0, { w: z.path[2] }).error || ""));

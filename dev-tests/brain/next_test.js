@@ -5,6 +5,7 @@ async function play(mode) {
   const total = new Array(n).fill(0);
   for (let q = 0; q < 10; q++) {
     await until(() => V(ps[0]).phase === "ask" && V(ps[0]).index === q, 20000);
+    await wait(150);
     const v = V(ps[0]);
     check(mode + " q" + q + ": no answer/rule leak", v.answer === null && v.rule === null && v.picks === null && (!tv || TV(tv).answer === null));
     if (q === 0) {
@@ -25,6 +26,11 @@ async function play(mode) {
     const rv = V(ps[0]);
     check(mode + " q" + q + ": reveal " + (skip >= 0 ? "on timeout " + (Date.now() - t0) : "early") + ", scoring", rv.got.every((g, s) => (s !== skip && picks[s] === rv.answer ? g >= 5 && g <= 10 : g === 0)) && rv.rule && rv.picks[0] === picks[0], JSON.stringify([rv.got, rv.answer, rv.rule]));
     rv.got.forEach((g, s) => (total[s] += g));
+    if (n === 1) {
+      await wait(400);
+      check(mode + " q" + q + ": solo waits on the answer", V(ps[0]).phase === "reveal" && V(ps[0]).hold === true);
+      check(mode + " q" + q + ": continue", (await mv(ps[0], { q, act: "next" })).ok);
+    }
   }
   const ok = await until(() => ps[0].last.match.result, 10000);
   const res = ps[0].last.match.result;
