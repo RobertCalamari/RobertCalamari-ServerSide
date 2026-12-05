@@ -43,21 +43,29 @@ function steal(s, from, to, amt) {
     done(s, to, "steal5");
     return take;
 }
+// a played card that earned points stays face up in front of you, holding them
+function keepUp(s, p, k, pts) {
+    const i = s.used.lastIndexOf(k);
+    if (i >= 0) s.used.splice(i, 1);
+    s.cards[p].push({ k, up: true, pts });
+}
+// points that can't be taken go on your Starting Plot
+function toStart(s, p, n) {
+    const t = Object.values(s.cities[p]).find((x) => x.k === "start");
+    if (t) t.b = (t.b || 0) + n;
+    else s.perm[p] += n;
+}
 // a face-down "reveal when completed" card pays out once
 function done(s, p, k) {
     const c = s.cards[p].find((x) => x.k === k && !x.up);
     if (!c) return;
     c.up = true;
-    if (k === "stealPt" || k === "ringPt") s.perm[p] += 1;
+    if (k === "stealPt" || k === "ringPt") c.pts = 1;
     else gain(s, p, 5);
     say(s, "@" + p + " revealed " + CARDS[k].n + (k.endsWith("Pt") ? ": +1 point" : ": +$5"));
 }
 function draw(s, p, n, ctx) {
     for (let i = 0; i < n; i++) {
-        if (!s.deck.length && s.used.length) {
-            s.deck = shuffle(s.used, ctx.rng);
-            s.used = [];
-        }
         if (!s.deck.length) return;
         const k = s.deck.pop();
         s.drew[p]++;
@@ -264,13 +272,16 @@ function action(s, p, cell, ctx) {
 // answers to choices: (state, ask, value, ctx)
 const ANS = {
     stealFrom: (s, a, q) => steal(s, q, a.s, a.d.amt),
+    // a face-up card can be taken too, with any points on it
     stealCard(s, a, q, ctx) {
         const list = s.cards[q];
-        const down = list.map((c, i) => (c.up ? -1 : i)).filter((i) => i >= 0);
-        if (!down.length) return;
-        const [c] = list.splice(down[Math.floor(ctx.rng() * down.length)], 1);
+        if (!list.length) return;
+        const up = list.filter((c) => c.up);
+        const pick = up.length && ctx.rng() < 0.5 ? up[Math.floor(ctx.rng() * up.length)] : null;
+        const i = pick ? list.indexOf(pick) : Math.floor(ctx.rng() * list.length);
+        const [c] = list.splice(i, 1);
         s.cards[a.s].push(c);
-        say(s, "@" + a.s + " took a card from @" + q);
+        say(s, "@" + a.s + " took " + (c.up ? "a face-up " + CARDS[c.k].n + (c.pts ? " (" + c.pts + " pt)" : "") : "a card") + " from @" + q);
     },
     gas1(s, a, i) {
         const [c] = s.cards[a.s].splice(i, 1);
@@ -356,7 +367,8 @@ const ANS = {
     },
     clear6(s, a, v) {
         remove(s, a.s, v.cell, "@" + a.s + " cleared their # for 2 points");
-        s.perm[a.s] += 2;
+        toStart(s, a.s, 2);
+        keepUp(s, a.s, "clear6", 0);
     },
     block(s, a, v) {
         s.cities[v.s][v.cell].dis = { pay: a.s };
@@ -431,7 +443,7 @@ const EFF = {
         if (t && t.id === e.id) action(s, e.s, e.cell, ctx);
     },
     stealFrom: (s, e) => ask(s, { s: e.s, k: "stealFrom", t: "seat", why: e.why, opts: others(s, e.s).filter((q) => s.money[q] > 0), d: { amt: e.amt } }),
-    stealCard: (s, e) => ask(s, { s: e.s, k: "stealCard", t: "seat", why: "Gang Hideout: take a card from", opts: others(s, e.s).filter((q) => cardsDown(s, q)) }),
+    stealCard: (s, e) => ask(s, { s: e.s, k: "stealCard", t: "seat", why: "Gang Hideout: take a card from", opts: others(s, e.s).filter((q) => s.cards[q].length) }),
     recycle(s, e) {
         const t = s.cities[e.s][e.cell];
         if (!t || !active(s, e.s, e.cell)) return;
@@ -449,8 +461,8 @@ const EFF = {
         const k = e.c;
         let ok = false;
         if (k === "mostY") { ok = most(all.map((q) => count(s, q, "Y")), p); if (ok) gain(s, p, 10); }
-        if (k === "mostPlots") { ok = most(all.map((q) => plots(s, q)), p); if (ok) s.perm[p] += 1; }
-        if (k === "mostMoney") { ok = most(s.money, p); if (ok) s.perm[p] += 1; }
+        if (k === "mostPlots") { ok = most(all.map((q) => plots(s, q)), p); if (ok) { toStart(s, p, 1); keepUp(s, p, k, 0); } }
+        if (k === "mostMoney") { ok = most(s.money, p); if (ok) { toStart(s, p, 1); keepUp(s, p, k, 0); } }
         if (k === "mostR") { ok = most(all.map((q) => count(s, q, "R")), p); if (ok) others(s, p).forEach((q) => steal(s, q, p, 2)); }
         if (k === "mostB") { ok = most(all.map((q) => count(s, q, "B")), p); if (ok) draw(s, p, 2, ctx); }
         if (k === "under") { const v = all.map((q) => points(s, q)); ok = v.every((x) => x >= v[p]); if (ok) gain(s, p, 6); }
@@ -606,7 +618,8 @@ function tally(s, ctx) {
         const n = all.map((q) => count(s, q, b.c));
         if (b.kind === "bulk") {
             const ok = most(n, b.s) || (n[b.s] > 0 && n.every((v) => v <= n[b.s]));
-            s.perm[b.s] += ok ? 2 : -1;
+            const t = Object.values(s.cities[b.s]).find((x) => x.id === b.id);
+            if (t) t.b = (t.b || 0) + (ok ? 2 : -1);
             say(s, "@" + b.s + "'s Bulk Warehouse: " + (ok ? "+2 points" : "-1 point"));
         } else {
             const ok = n.every((v) => v >= n[b.s]);
@@ -781,7 +794,8 @@ function arm(s, ctx) {
     const tag = w + ":" + s.turnId + ":" + (s.ask ? s.ask.k + s.askId : "");
     if (tag === s.armed) return;
     s.armed = tag;
-    const ms = s.ask ? ASK_MS : TURN_MS;
+    const turn = s.turnMs || TURN_MS;
+    const ms = s.ask ? Math.round((ASK_MS * turn) / TURN_MS) : turn;
     s.deadline = ctx.now() + ms;
     ctx.later(ms, () => {
         if (s.armed !== tag || s.over) return;
@@ -826,8 +840,8 @@ function pub(s) {
         plotPts: seats(n).map((p) => Object.fromEntries(Object.keys(s.cities[p]).map((cell) => [cell, C.plotPts(s, p, cell)]))),
         on: seats(n).map((p) => Object.fromEntries(Object.keys(s.cities[p]).map((cell) => [cell, active(s, p, cell)]))),
         cities: s.cities.map((city) => Object.fromEntries(Object.entries(city).map(([cell, t]) => [cell, { k: t.k, c: t.c, rot: t.rot, dis: t.dis ? (t.dis === "perm" ? "perm" : t.dis.pay !== undefined ? "pay" : t.dis.r === s.round ? "round" : null) : null, b: t.b || 0 }]))),
-        handN: s.hands.map((h) => h.length), cardsN: s.cards.map((c) => c.filter((x) => !x.up).length), up: s.cards.map((c) => c.filter((x) => x.up).map((x) => x.k)),
-        shop: s.shop.map((t) => ({ k: t.k, c: t.c })), pileN: s.pile.length, freeN: s.free.length, deckN: s.deck.length + s.used.length,
+        handN: s.hands.map((h) => h.length), cardsN: s.cards.map((c) => c.filter((x) => !x.up).length), up: s.cards.map((c) => c.filter((x) => x.up).map((x) => ({ k: x.k, pts: x.pts || 0 }))),
+        shop: s.shop.map((t) => ({ k: t.k, c: t.c })), pileN: s.pile.length, freeN: s.free.length, deckN: s.deck.length,
         waiting: s.ask ? { s: s.ask.s, why: s.ask.why } : null, traps: s.traps.map((t) => t.c), log: s.log.slice(-14), win: WIN,
         bets: s.bets.map((b) => ({ s: b.s, kind: b.kind, c: b.c })),
     };
@@ -839,11 +853,15 @@ module.exports = {
     kind: "turn",
     quick: false,
     players: [2, 6],
-    options: { timer: [true, false] },
+    options: {
+        timer: [true, false],
+        turn: { label: "Turn time", values: [45, 75, 120], def: 75, unit: "seconds", icon: "⏱️", say: "How long each turn lasts before it moves on (choices get about half)" },
+    },
     KINDS, CARDS, C, abilities, placeSpots, spotsFor, slot, cardCost, price,
     init({ rng, ctx, players = 2, options = {} }) {
         const s = setup(players, rng);
         s.timed = options.timer !== false;
+        s.turnMs = (options.turn || 75) * 1000;
         s.askId = 0;
         startRound(s, ctx);
         pump(s, ctx);
@@ -858,7 +876,7 @@ module.exports = {
         if (me === null) return v;
         v.me = {
             hand: s.hands[me].map((h) => ({ k: h.k, c: h.c })),
-            cards: s.cards[me].map((c) => ({ k: c.k, up: c.up })),
+            cards: s.cards[me].map((c) => ({ k: c.k, up: c.up, pts: c.pts || 0 })),
             spots: placeSpots(s, me),
             abil: abilities(s, me),
             ask: s.ask && s.ask.s === me ? { k: s.ask.k, t: s.ask.t, why: s.ask.why, opts: s.ask.opts, skip: !!s.ask.skip, city: s.ask.city, of: s.ask.of, plots: s.ask.plots && s.ask.plots.map((x) => ({ k: x.k, c: x.c })) } : null,
@@ -906,7 +924,7 @@ function doMove(s, seat, p, ctx) {
         const c = s.cards[seat][p.i];
         if (!c || c.up || CARDS[c.k].t !== "hide") return { error: "You can't reveal that." };
         c.up = true;
-        s.perm[seat]++;
+        c.pts = 1;
         say(s, "@" + seat + " revealed a Secret Point");
         return { ok: true };
     }
@@ -961,7 +979,7 @@ function doMove(s, seat, p, ctx) {
             if (!more && !slot(s, "card")) return { error: "You've already bought this turn." };
             const cost = cardCost(s);
             if (s.money[seat] < cost) return { error: "That card costs $" + cost + "." };
-            if (!s.deck.length && !s.used.length) return { error: "No cards left." };
+            if (!s.deck.length) return { error: "No cards left." };
             gain(s, seat, -cost);
             if (!more) use(s, "card");
             s.tu.cards++;

@@ -191,7 +191,8 @@ function plotPts(s, p, cell) {
     if (pointedBy(s, p, cell, "cdc", (c) => adj(s, p, c, "P") >= 4)) v *= 2;
     return v;
 }
-const points = (s, p) => scope(() => Object.keys(s.cities[p]).reduce((a, cell) => a + plotPts(s, p, cell), 0) + s.perm[p]);
+const cardPts = (s, p) => s.cards[p].reduce((a, c) => a + (c.up && c.pts ? c.pts : 0), 0);
+const points = (s, p) => scope(() => Object.keys(s.cities[p]).reduce((a, cell) => a + plotPts(s, p, cell), 0) + cardPts(s, p) + s.perm[p]);
 
 // money from a plot at the start ("start") or end ("end") of your turn
 function income(s, p, cell, when) {

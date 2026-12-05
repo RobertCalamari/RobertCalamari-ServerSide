@@ -157,7 +157,7 @@ function choose(g, s, p, rng, level) {
             if (s.free.length) opts.push({ m: { a: "free" }, v: 0.3 + MONEY + rng() * noise });
             if (s.pile.length && s.money[p] >= 4) opts.push({ m: { a: "blind" }, v: 0.9 - 4 * spend + rng() * noise });
         }
-        const cardsLeft = s.deck.length || s.used.length;
+        const cardsLeft = s.deck.length;
         const room = C.cardsDown(s, p) < 4;
         if (g.slot(s, "card") && s.tu.cards === 0 && s.money[p] >= g.cardCost(s) && cardsLeft) opts.push({ m: { a: "card" }, v: 0.8 - g.cardCost(s) * spend + (room ? 0 : -1) + rng() * noise });
         // already buying cards: more at $2 extra each, and a $2 free plot
