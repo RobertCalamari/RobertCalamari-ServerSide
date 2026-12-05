@@ -95,13 +95,13 @@ const GREEN = {
     recycle: { n: "Recycling Center", ic: "♻️", $: 3, x: [0, 4, 2], block: true, top: "When you place this or a Green plot next to it, gain $1 for every 2 grouped Green plots attached to it.", bot: "You can't build off any X sides." },
 };
 const YELLOW = {
-    gold: { n: "Gold Mine", ic: "💰", $: 10, x: [], top: "Gain $1 at the end of your turn.", bot: "For each other Yellow plot next to it, gain $1 more (up to $4 in all)." },
+    gold: { n: "Gold Mine", ic: "💰", $: 12, x: [], top: "Gain $1 at the end of your turn.", bot: "For each other Yellow plot next to it, gain $1 more (up to $4 in all)." },
     oldmine: { n: "Abandoned Mine", ic: "⛏️", $: 6, x: [5, 1, 3], block: true, top: "At the start of your turn, gain $1. You can't build off any X sides.", bot: "If next to 3 other plots, gain $1 more." },
     market: { n: "Marketplace", ic: "🏪", $: 1, x: [], act: true, top: "Action: gain $1 for each different color next to it." },
     sky: { n: "Skyscraper", ic: "🏙️", $: 3, x: [], top: "Once a plot placed next to it gives it exactly 3 plots around it, gain $4.", bot: "Once a plot placed next to it gives it 6, gain $4." },
     stock: { n: "Stock Market", ic: "📈", $: 4, x: [], act: true, top: "Action: gain $1 for every 2 plots in your city.", bot: "Whenever you lose a plot from your city, lose $1." },
     wallst: { n: "Wall Street", ic: "💹", $: 3, x: [], act: true, top: "Action: gain $1 for each Yellow plot in its group." },
-    pizza: { n: "Pizza Place", ic: "🍕", $: 8, x: ALL, top: "Gain $4 at the end of your turn.", bot: "For each plot touching an X side, $1 less from above." },
+    pizza: { n: "Pizza Place", ic: "🍕", $: 10, x: ALL, top: "Gain $4 at the end of your turn.", bot: "For each plot touching an X side, $1 less from above." },
     bank: { n: "Bank", ic: "🏦", $: 6, x: [0, 5, 1, 4, 2], block: true, top: "You can't build off any X sides.", bot: "For every $6 you have, gain $1 more at the start of your turn." },
     eco: { n: "Eco Lab", ic: "🔋", $: 4, x: [], top: "If you have 4 or more Green plots, gain $2 at the start of your turn." },
     tax: { n: "Tax Office", ic: "🧾", $: 2, x: [], top: "If next to at least 3 Red plots, each opponent with more Red plots than you gives you $1 at the start of your turn." },
