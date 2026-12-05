@@ -82,7 +82,7 @@ module.exports = function attachDuels(io) {
         r.timers.forEach(clearTimeout);
         if (r.botLoop) clearInterval(r.botLoop);
     };
-    const close = (code) => { stop(rooms.get(code)); rooms.delete(code); };
+    const close = (code) => { const r = rooms.get(code); if (r) r.closed = true; stop(r); rooms.delete(code); };
     startSweeper(rooms, (code, r) => stop(r));
     // nobody on a phone or TV for EMPTY_MS and the room is put to rest, so the code doesn't hang around.
     // A room whose people are off in another game's page keeps the long idle limit instead.
@@ -195,6 +195,7 @@ module.exports = function attachDuels(io) {
     }
 
     function broadcast(room, lite) {
+        if (room.closed) return;
         const quick = lite && room.match && !room.match.result;
         room.seats.forEach((s, seat) => {
             if (s && s.socketId) nsp.to(s.socketId).emit("room", viewFor(room, seat, quick));
@@ -324,7 +325,7 @@ module.exports = function attachDuels(io) {
         let seat = null;
         let tv = null;
         const touch = () => room && (room.touched = Date.now());
-        const mine = () => room && seat !== null && room.seats[seat] && room.seats[seat].socketId === socket.id;
+        const mine = () => room && !room.closed && seat !== null && room.seats[seat] && room.seats[seat].socketId === socket.id;
         // duels: either player; group rooms: only the host picks
         const picker = () => mine() && (!room.group || room.host === seat);
         // a group can start a one-player game on its own; gauntlets still need two
@@ -634,6 +635,19 @@ module.exports = function attachDuels(io) {
             // the last person out turns off the lights (bots don't count)
             if (!r.seats.some((s) => s && !isBot(s))) return close(r.code);
             broadcast(r);
+        }));
+
+        // the host shuts the room for everyone: phones and TVs go back to the start
+        socket.on("duel:close", safe(() => {
+            if (!mine() || !room.group || room.host !== seat) return;
+            const r = room;
+            const by = r.seats[seat].name;
+            r.seats.forEach((s) => s && s.socketId && s.socketId !== socket.id && nsp.to(s.socketId).emit("closed", { by }));
+            r.tvs.forEach((t) => t.socketId && nsp.to(t.socketId).emit("closed", { by }));
+            socket.leave(r.code);
+            room = null;
+            seat = null;
+            close(r.code);
         }));
 
         socket.on("duel:move", safe((data, ack) => {
