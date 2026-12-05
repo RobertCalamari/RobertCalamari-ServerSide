@@ -1,11 +1,9 @@
-// Hush Auction: six lots, everyone bids in secret at the same time. The purse starts small and gets INCOME more coins
-// each lot. Top bid wins the lot and pays; a tie at the top means nobody gets it and nobody pays. Each lot is one of
+// Hush Auction: six lots, everyone bids in secret at the same time from one purse of COINS for the whole game. Top bid wins the lot and pays; a tie at the top means nobody gets it and nobody pays. Each lot is one of
 // three kinds, and one of each makes a set worth SET points, so spreading out beats dumping coins on two lots.
 // Every 10 coins left over is a point. Some lots are mystery crates whose worth only shows once the hammer falls.
 const { ranked, seats } = require("../rank");
 const LOTS = 6;
-const COINS = 100;
-const INCOME = 10;
+const COINS = 60;
 const SET = 10;
 const KINDS = ["magic", "gadget", "relic"];
 const FIRST_MS = 25000;
@@ -48,7 +46,6 @@ const total = (state, s) => state.points[s] + sets(state, s) * SET + Math.floor(
 
 function startLot(state, ctx) {
     state.lot++;
-    if (state.lot > 0) state.coins = state.coins.map((c) => c + INCOME);
     state.phase = "bid";
     state.bids = state.coins.map(() => null);
     state.deadline = ctx.now() + (state.lot === 0 ? FIRST_MS : BID_MS);
@@ -94,7 +91,6 @@ function pub(state) {
         in: state.phase === "bid" ? state.bids.map((b) => b !== null) : state.coins.map(() => false),
         last: state.last,
         purse: COINS,
-        income: INCOME,
         set: SET,
         sets: state.coins.map((_, s) => sets(state, s)),
         total: state.coins.map((_, s) => total(state, s)),
@@ -108,11 +104,11 @@ module.exports = {
     quick: true,
     players: [3, 12],
     options: {
-        lots: { label: "Lots", values: [4, 6, 8], def: 6, icon: "🔨", say: "100 coins over the game however many lots come up" },
+        lots: { label: "Lots", values: [4, 6, 8], def: 6, icon: "🔨", say: "Same 60-coin purse however many lots come up" },
     },
     init({ rng, ctx, options = {}, players = 3 }) {
         const n = options.lots || LOTS;
-        const state = { lots: makeLots(rng, n), coins: new Array(players).fill(COINS - INCOME * (n - 1)), points: new Array(players).fill(0), lot: -1, last: null };
+        const state = { lots: makeLots(rng, n), coins: new Array(players).fill(COINS), points: new Array(players).fill(0), lot: -1, last: null };
         startLot(state, ctx);
         return state;
     },
