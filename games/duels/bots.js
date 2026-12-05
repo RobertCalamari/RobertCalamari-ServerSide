@@ -1819,9 +1819,13 @@ const BOTS = {
         k.mem.lot = v.lot;
         const lot = v.lots[v.lot];
         const left = v.lots.length - v.lot;
-        const worth = lot.mystery ? 6 : lot.value;
-        const share = v.purse / Math.max(1, left);
-        const amt = Math.max(0, Math.min(v.purse, Math.round(share * (worth / 6) * (k.level === "hard" ? r(k, 0.8, 1.25) : r(k, 0.4, 1.6)))));
+        const coins = v.coins[k.seat];
+        // a lot of a kind I'm short of brings me closer to a set
+        const have = (kind) => v.lots.filter((l) => l.winner === k.seat && l.kind === kind).length;
+        const short = have(lot.kind) <= Math.min(...["magic", "gadget", "relic"].map(have));
+        const worth = (lot.mystery ? 6 : lot.value) + (short ? v.set / 3 : 0) - (k.level === "hard" ? 0 : r(k, 0, 2));
+        const share = (coins + v.income * (left - 1)) / Math.max(1, left);
+        const amt = Math.max(0, Math.min(coins, Math.round(share * (worth / 7) * (k.level === "hard" ? r(k, 0.8, 1.25) : r(k, 0.4, 1.6)))));
         return { move: { act: "bid", amt }, wait: r(k, 1500, 5000) };
     },
     liarsdice(v, k) {

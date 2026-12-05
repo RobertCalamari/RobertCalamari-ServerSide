@@ -1,20 +1,25 @@
-// Hush Auction: six lots, everyone bids in secret at the same time from one purse of 100 coins. Top bid wins the lot
-// and pays; a tie at the top means nobody gets it and nobody pays. Some lots are mystery crates whose worth only shows
-// once the hammer falls. Most points wins, leftover coins break ties.
+// Hush Auction: six lots, everyone bids in secret at the same time. The purse starts small and gets INCOME more coins
+// each lot. Top bid wins the lot and pays; a tie at the top means nobody gets it and nobody pays. Each lot is one of
+// three kinds, and one of each makes a set worth SET points, so spreading out beats dumping coins on two lots.
+// Every 10 coins left over is a point. Some lots are mystery crates whose worth only shows once the hammer falls.
 const { ranked, seats } = require("../rank");
 const LOTS = 6;
 const COINS = 100;
+const INCOME = 10;
+const SET = 10;
+const KINDS = ["magic", "gadget", "relic"];
 const FIRST_MS = 25000;
 const BID_MS = 20000;
 const REVEAL_MS = 6500;
 
-const POOL = [
-    ["Clockwork Owl", "🦉"], ["Comet Shard", "☄️"], ["Jade Teapot", "🫖"], ["Pirate Compass", "🧭"], ["Golden Kazoo", "🎺"],
-    ["Tiny Rocket", "🚀"], ["Moon Pebble", "🌑"], ["Royal Yo-yo", "🪀"], ["Dragon Egg", "🥚"], ["Velvet Map", "🗺️"],
-    ["Magic Lamp", "🪔"], ["Lucky Clover", "🍀"], ["Crystal Ball", "🔮"], ["Ancient Coin", "🪙"], ["Painted Vase", "🏺"],
-    ["Robot Butler", "🤖"], ["Fossil Fern", "🌿"], ["Glass Slipper", "👠"],
-];
-const MYSTERY = [0, 1, 2, 3, 11, 13, 15];
+const POOL = {
+    magic: [["Comet Shard", "☄️"], ["Moon Pebble", "🌑"], ["Dragon Egg", "🥚"], ["Magic Lamp", "🪔"], ["Lucky Clover", "🍀"], ["Crystal Ball", "🔮"], ["Glass Slipper", "👠"]],
+    gadget: [["Clockwork Owl", "🦉"], ["Pirate Compass", "🧭"], ["Tiny Rocket", "🚀"], ["Royal Yo-yo", "🪀"], ["Robot Butler", "🤖"], ["Golden Kazoo", "🎺"]],
+    relic: [["Jade Teapot", "🫖"], ["Velvet Map", "🗺️"], ["Ancient Coin", "🪙"], ["Painted Vase", "🏺"], ["Fossil Fern", "🌿"]],
+};
+const MYSTERY = [0, 1, 2, 3, 12, 16, 20, 25];
+// most lots are worth 2 to 8, but now and then a rare one is worth 12 to 20
+const RARE = 0.18;
 
 function shuffle(rng, list) {
     const a = list.slice();
@@ -25,16 +30,25 @@ function shuffle(rng, list) {
     return a;
 }
 
+// the kinds come round evenly (6 lots: two of each), in a shuffled order
 function makeLots(rng, n) {
     const box = shuffle(rng, seats(n)).slice(0, 2);
-    return shuffle(rng, POOL).slice(0, n).map(([name, icon], i) => {
+    const kinds = shuffle(rng, seats(n).map((i) => KINDS[i % KINDS.length]));
+    const bags = Object.fromEntries(KINDS.map((k) => [k, shuffle(rng, POOL[k])]));
+    return kinds.map((kind, i) => {
+        const [name, icon] = bags[kind].pop();
         const mystery = box.includes(i);
-        return { name: mystery ? "Mystery crate" : name, icon: mystery ? "📦" : icon, value: mystery ? MYSTERY[Math.floor(rng() * MYSTERY.length)] : 2 + Math.floor(rng() * 8), mystery };
+        const rare = !mystery && rng() < RARE;
+        return { name: mystery ? "Mystery crate" : name, icon: mystery ? "📦" : icon, kind, rare, value: mystery ? MYSTERY[Math.floor(rng() * MYSTERY.length)] : rare ? 12 + Math.floor(rng() * 9) : 2 + Math.floor(rng() * 7), mystery };
     });
 }
 
+const sets = (state, s) => Math.min(...KINDS.map((k) => state.lots.filter((l) => l.open && l.winner === s && l.kind === k).length));
+const total = (state, s) => state.points[s] + sets(state, s) * SET + Math.floor(state.coins[s] / 10);
+
 function startLot(state, ctx) {
     state.lot++;
+    if (state.lot > 0) state.coins = state.coins.map((c) => c + INCOME);
     state.phase = "bid";
     state.bids = state.coins.map(() => null);
     state.deadline = ctx.now() + (state.lot === 0 ? FIRST_MS : BID_MS);
@@ -72,13 +86,18 @@ function pub(state) {
     return {
         phase: state.phase,
         lot: state.lot,
-        lots: state.lots.map((l) => ({ name: l.name, icon: l.icon, mystery: l.mystery, value: l.mystery && !l.open ? null : l.value, winner: l.open ? l.winner : null, paid: l.open ? l.paid : null, open: !!l.open })),
+        // lots still to come stay under a cloth: nobody knows what's next
+        lots: state.lots.map((l, i) => (i > state.lot && state.phase !== "done" ? { hidden: true, open: false, winner: null, value: null } : { name: l.name, icon: l.icon, kind: l.kind, rare: !!l.rare, mystery: l.mystery, value: l.mystery && !l.open ? null : l.value, winner: l.open ? l.winner : null, paid: l.open ? l.paid : null, open: !!l.open })),
         deadline: state.deadline,
         coins: state.coins,
         points: state.points,
         in: state.phase === "bid" ? state.bids.map((b) => b !== null) : state.coins.map(() => false),
         last: state.last,
         purse: COINS,
+        income: INCOME,
+        set: SET,
+        sets: state.coins.map((_, s) => sets(state, s)),
+        total: state.coins.map((_, s) => total(state, s)),
     };
 }
 
@@ -89,10 +108,11 @@ module.exports = {
     quick: true,
     players: [3, 12],
     options: {
-        lots: { label: "Lots", values: [4, 6, 8], def: 6, icon: "🔨", say: "Same 100-coin purse however many lots come up" },
+        lots: { label: "Lots", values: [4, 6, 8], def: 6, icon: "🔨", say: "100 coins over the game however many lots come up" },
     },
     init({ rng, ctx, options = {}, players = 3 }) {
-        const state = { lots: makeLots(rng, options.lots || LOTS), coins: new Array(players).fill(COINS), points: new Array(players).fill(0), lot: -1, last: null };
+        const n = options.lots || LOTS;
+        const state = { lots: makeLots(rng, n), coins: new Array(players).fill(COINS - INCOME * (n - 1)), points: new Array(players).fill(0), lot: -1, last: null };
         startLot(state, ctx);
         return state;
     },
@@ -122,8 +142,9 @@ module.exports = {
     },
     result(state) {
         if (state.phase !== "done") return null;
-        const best = Math.max(...state.points);
+        const all = seats(state.points.length);
+        const best = Math.max(...all.map((s) => total(state, s)));
         const sold = state.lots.filter((l) => l.winner !== null).length;
-        return ranked(seats(state.points.length).map((s) => state.points[s] * 1000 + state.coins[s]), "high", "Top haul " + best + " points · " + sold + " of " + state.lots.length + " lots sold");
+        return ranked(all.map((s) => total(state, s) * 1000 + state.coins[s]), "high", "Top haul " + best + " points · " + sold + " of " + state.lots.length + " lots sold");
     },
 };

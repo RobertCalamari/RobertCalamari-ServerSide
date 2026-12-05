@@ -415,6 +415,31 @@ module.exports = function attachDuels(io) {
             broadcast(r);
         }));
 
+        // a TV can make the room itself: no seats yet, and whoever joins first hosts
+        socket.on("duel:tvroom", safe((data, ack) => {
+            if (typeof ack !== "function" || room) return;
+            const r = newRoom(makeCode(new Set(rooms.keys())), true);
+            rooms.set(r.code, r);
+            tv = { key: makeKey(), socketId: socket.id, connected: true };
+            r.tvs.push(tv);
+            room = r;
+            socket.join(r.code);
+            console.log("[DUELS] group room created on a TV " + r.code);
+            ack({ ok: true, code: r.code, key: tv.key, seat: -1 });
+            broadcast(r);
+        }));
+
+        // the host hands the room to someone else on a phone
+        socket.on("duel:sethost", safe((data) => {
+            if (!room || !room.group || !picker()) return;
+            const i = Number(data && data.seat);
+            const s = room.seats[i];
+            if (!s || isBot(s) || !s.connected || i === seat) return;
+            room.host = i;
+            touch();
+            broadcast(room);
+        }));
+
         // the host's current pick, so everyone can read about it before it starts
         socket.on("duel:pick", safe((data) => {
             if (!room || !room.group || !picker()) return;

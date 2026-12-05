@@ -4,8 +4,8 @@ async function play(n, timeouts) {
   ps[0].emit("duel:start", { game: "hushbid" });
   await until(() => ps.every((p) => p.last.match && p.last.match.game === "hushbid"));
   let v = V(ps[0]);
-  check(n + "p: 6 lots, 100 coins each", v.lots.length === 6 && v.coins.length === n && v.coins.every((c) => c === 100) && v.phase === "bid" && v.lot === 0);
-  check(n + "p: 2 mystery lots hidden", v.lots.filter((l) => l.mystery).length === 2 && v.lots.filter((l) => l.mystery).every((l) => l.value === null) && v.lots.filter((l) => !l.mystery).every((l) => l.value >= 2));
+  check(n + "p: 6 lots, 50 coins each to start", v.lots.length === 6 && v.coins.length === n && v.coins.every((c) => c === 50) && v.phase === "bid" && v.lot === 0);
+  check(n + "p: only the first lot shows", v.lots.slice(1).every((l) => l.hidden && !l.name && l.value === null) && !v.lots[0].hidden && ["magic", "gadget", "relic"].includes(v.lots[0].kind));
   check("tv has no me, no bids", !TV(tv).me && !("bids" in TV(tv)));
   check("bad bids refused", !(await mv(ps[0], { act: "bid", amt: 101 })).ok && !(await mv(ps[0], { act: "bid", amt: -1 })).ok && !(await mv(ps[0], { act: "bid", amt: 2.5 })).ok && !(await mv(ps[0], { act: "bid", amt: "5" })).ok && !(await mv(ps[0], { act: "zap" })).ok && !(await mv(ps[0], null)).ok);
   check("bid ok", (await mv(ps[0], { act: "bid", amt: 40 })).ok);
@@ -22,12 +22,14 @@ async function play(n, timeouts) {
   await until(() => V(ps[0]).phase === "reveal", 3000);
   v = V(ps[0]);
   check("all in -> resolves early", v.phase === "reveal" && Date.now() - t0 < 2000);
-  check("tie: nobody wins, nobody pays", v.last.tie && v.last.winner === null && v.coins.every((c) => c === 100) && v.lots[0].open && v.lots[0].value !== null);
+  check("tie: nobody wins, nobody pays", v.last.tie && v.last.winner === null && v.coins.every((c) => c === 50) && v.lots[0].open && v.lots[0].value !== null);
   check("reveal shows all bids", JSON.stringify(v.last.bids) === JSON.stringify(Array.from({ length: n }, (_, i) => (i < 2 ? 20 : 5))));
   check("bid during reveal refused", !(await mv(ps[0], { act: "bid", amt: 1 })).ok);
-  let expPts = new Array(n).fill(0), expCoins = new Array(n).fill(100);
+  let expPts = new Array(n).fill(0), expCoins = new Array(n).fill(50);
   for (let L = 1; L < 6; L++) {
     await until(() => V(ps[0]).phase === "bid" && V(ps[0]).lot === L, 12000);
+    expCoins = expCoins.map((c) => c + 10);
+    check("lot " + L + ": +10 coins each, next lot still hidden", JSON.stringify(V(ps[0]).coins) === JSON.stringify(expCoins) && (L === 5 || V(ps[0]).lots[L + 1].hidden));
     if (L <= timeouts) {
       const s = Date.now();
       await mv(ps[1], { act: "bid", amt: 7 }); // only one bidder, the rest time out
@@ -52,6 +54,8 @@ async function play(n, timeouts) {
   check(n + "p: done, points/coins add up", v.phase === "done" && JSON.stringify(v.points) === JSON.stringify(expPts) && JSON.stringify(v.coins) === JSON.stringify(expCoins), JSON.stringify([v.points, expPts, v.coins, expCoins]));
   check(n + "p: places sane", res.places.length === n && res.places[expPts.indexOf(Math.max(...expPts))] <= 2, JSON.stringify(res));
   check(n + "p: all lots revealed", v.lots.every((l) => l.open && l.value !== null));
+  const sets = (s) => Math.min(...["magic", "gadget", "relic"].map((k) => v.lots.filter((l) => l.winner === s && l.kind === k).length));
+  check(n + "p: totals = points + sets + coins/10", v.total.every((t, s) => t === expPts[s] + 10 * sets(s) + Math.floor(expCoins[s] / 10)), JSON.stringify(v.total));
   console.log("  ", res.text);
   [...ps, tv].forEach((p) => p.disconnect());
 }
