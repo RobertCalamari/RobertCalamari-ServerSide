@@ -773,6 +773,47 @@ function lavaBot(v, k) {
     return { move, wait: think(k, [260, 420], [110, 180]) };
 }
 
+// Crowd Control: each bot works its own part of the robot, reading only what the TV shows. Legs take turns: the back
+// leg lifts and swings forward, the front one plants and pushes back. The balance bot leans against the tilt; the
+// jetpack bot fires at holes and when the robot is stuck.
+function crowdBot(v, k) {
+    if (v.phase !== "play" || !v.me) return null;
+    const part = v.me.part, m = k.mem, b = v.bot;
+    const hard = k.level === "hard";
+    const wait = think(k, [170, 280], [90, 130]);
+    if (v.fallen) { m.mode = null; return { move: part === "lean" ? { x: 0 } : part === "jet" ? { on: false } : { x: 0, y: 0 }, wait }; }
+    const ground = (x) => { let h = null; for (const q of v.boxes) if (x >= q[0] && x <= q[1] && (h === null || q[2] > h)) h = q[2]; return h; };
+    // hopelessly stuck for a while: back to the last flag
+    if (!m.prog || b[0][0] > m.prog.x + 0.3 || b[0][0] < m.prog.x - 1) m.prog = { x: b[0][0], t: k.now() };
+    if (k.now() - m.prog.t > 15000 + k.seat * 500) { m.prog = null; return { move: { act: "reset" }, wait }; }
+    const tilt = Math.atan2(b[1][0] - b[0][0], b[1][1] - b[0][1]);
+    if (part === "lean") return { move: { x: Math.max(-1, Math.min(1, 0.2 - tilt * (hard ? 2.2 : 1.4) + (hard ? 0 : (k.rng() - 0.5) * 0.4))) }, wait };
+    const front = Math.max(b[3][0], b[5][0]);
+    if (part === "jet") {
+        m.track = m.track || { x: b[0][0], t: k.now() };
+        if (b[0][0] > m.track.x + 0.3) m.track = { x: b[0][0], t: k.now() };
+        let hole = false;
+        for (let d = 0.15; d < 0.9; d += 0.1) if (ground(front + d) === null) hole = true;
+        const stuck = k.now() - m.track.t > (hard ? 2500 : 4000);
+        m.firing = (hole && (v.on[0] || v.on[1] || m.firing)) || stuck;
+        return { move: { on: m.firing }, wait };
+    }
+    const leg = part === "legL" ? 0 : 1;
+    const me = leg ? 5 : 3, other = leg ? 3 : 5;
+    const fx = b[me][0] - b[0][0], ox = b[other][0] - b[0][0];
+    if (!m.mode) m.mode = fx < ox ? "swing" : "push";
+    if (m.mode === "push" && fx < -0.2 && (ox > fx + 0.1 || (leg === 0 && ox > fx - 0.1)) && v.on[1 - leg]) m.mode = "swing";
+    else if (m.mode === "swing" && fx > (hard ? 0.32 : 0.25)) m.mode = "push";
+    // something taller ahead: lift that foot higher
+    const here = ground(b[me][0]) ?? 0;
+    let step = false;
+    for (let d = 0.05; d < 0.6; d += 0.05) { const g = ground(b[me][0] + d); if (g !== null && g > here + 0.06) step = true; }
+    const noise = hard ? 0 : (k.rng() - 0.5) * 0.5;
+    const move = m.mode === "swing" ? { x: 0.75 + noise, y: step ? -1 : -0.55 } : { x: -0.55 + noise, y: 0.3 };
+    move.x = Math.max(-1, Math.min(1, move.x));
+    return { move, wait };
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1734,6 +1775,7 @@ const BOTS = {
     hedgerun: hedgeBot,
     lightcycles: cycleBot,
     lavafloor: lavaBot,
+    crowd: crowdBot,
     paintgrab: paintBot,
     airhockey: hockeyBot,
     molesmash: moleBot,
