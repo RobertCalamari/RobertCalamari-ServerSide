@@ -847,6 +847,30 @@ function silhouetteBot(v, k) {
     return { move: { act: "guess", text: pick(k, fits) }, wait: think(k, [2500, 6000], [1200, 3000]) };
 }
 
+// Weather Makers: drop clouds anywhere but your own goal's place (your weather there would only crowd out the weather
+// you need). At the end, guess goals that aren't the player's own weather; hard also reads the clouds: whoever kept
+// their weather away from a place probably wanted something else there.
+function weatherBot(v, k) {
+    if (v.phase === "day" && v.left[k.seat] > 0) {
+        const mine = v.spots.indexOf(v.me.goal.spot);
+        const opts = k.level === "hard" ? v.spots.map((_, i) => i).filter((i) => i !== mine) : v.spots.map((_, i) => i);
+        return { move: { act: "drop", spot: pick(k, opts) }, wait: think(k, [1200, 3000], [700, 1800]) };
+    }
+    if (v.phase === "guess" && !v.me.guess) {
+        const all = v.history;
+        const away = (o, spot) => all.reduce((t, d) => t + ((d.clouds[v.spots.indexOf(spot)] || {})[v.power[o]] || 0), 0);
+        const picks = {};
+        v.power.forEach((w, o) => {
+            if (o === k.seat) return;
+            const opts = v.list.map((g, i) => i).filter((i) => i !== v.me.mine && v.list[i].weather !== w);
+            const pool = opts.length ? opts : v.list.map((g, i) => i);
+            picks[o] = k.level === "hard" ? pool.slice().sort((a, b) => away(o, v.list[a].spot) - away(o, v.list[b].spot) + (k.rng() - 0.5) * 2)[0] : pick(k, pool);
+        });
+        return { move: { act: "guess", picks }, wait: think(k, [8000, 25000], [5000, 15000]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1811,6 +1835,7 @@ const BOTS = {
     crowd: crowdBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
+    weather: weatherBot,
     paintgrab: paintBot,
     airhockey: hockeyBot,
     molesmash: moleBot,
