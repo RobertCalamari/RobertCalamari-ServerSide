@@ -1940,6 +1940,26 @@ const BOTS = {
         } });
         return { move: best.move, wait };
     },
+    // judge's taste: everyone (bots too) leans to the popular order, with their own taste mixed in. Judges rank by it;
+    // easy guessers shuffle a lot, hard ones guess close to the popular order and learn each judge's quirks
+    judge(v, k) {
+        if (v.phase !== "rank" || v.me.pick !== null || k.mem.round === v.round) return null;
+        k.mem.round = v.round;
+        const T = require("./games/judge.js").TOPICS.find((t) => t[0] === v.topic.name);
+        const pop = v.topic.items.map((it) => (T ? T[2].indexOf(it) : 0));
+        const noise = v.me.judge ? 2.2 : k.level === "hard" ? 1.2 : 4;
+        // a judge's own lean: what they've ranked higher or lower than the crowd before
+        const quirk = (k.mem.quirk && k.mem.quirk[v.judge]) || {};
+        const key = v.topic.items.map((it, i) => [i, pop[i] + (quirk[it] || 0) + (k.rng() - 0.5) * noise * 2]);
+        const order = key.sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+        if (v.last && k.mem.seen !== v.last.round && v.last.truth) {
+            k.mem.seen = v.last.round;
+            const Q = (k.mem.quirk = k.mem.quirk || {}), q = (Q[v.last.judge] = Q[v.last.judge] || {});
+            const T2 = require("./games/judge.js").TOPICS.find((t) => t[0] === v.last.topic.name);
+            v.last.truth.forEach((it, place) => { const name = v.last.topic.items[it]; const want = T2 ? T2[2].indexOf(name) : place; q[name] = (place - want) * 0.5; });
+        }
+        return { move: { act: "rank", order }, wait: r(k, 4000, 15000) };
+    },
     liarsdice(v, k) {
         if (v.phase !== "bid" || !v.myTurn) return null;
         const total = v.total;
