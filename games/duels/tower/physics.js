@@ -3,7 +3,7 @@
 // impulses a step push them apart and hold them up with friction. Impulses carry over from step to step so a stack
 // settles instead of shivering, and a drop is over once the whole tower has been still for a moment.
 // The game server runs every drop once and sends the recording; nothing here runs on phones or the TV.
-const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.4, SLEEP_V = 0.04, SLEEP_T = 0.4;
+const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.4, SLEEP_V = 0.02, SLEEP_W = 0.03, SLEEP_T = 0.8;
 const PLATFORM = { w: 6, h: 1 };
 const { TRAITS } = require("./pieces");
 const GLUE = 10; // how hard a sticky block holds on, in its own weights
@@ -89,7 +89,7 @@ function makeWorld(blocks) {
 
 function step(W) {
     const B = W.bodies.filter((b) => !b.gone);
-    for (const b of B) if (!b.fixed && !b.asleep) { const k = b.air ? 0.985 : 0.999; b.vy -= G * b.gs * DT; if (b.mag) b.vx -= 2.5 * Math.sign(b.x) * Math.min(1, Math.abs(b.x)) * DT; b.vx *= k; b.vy *= k; b.w *= b.air ? 0.98 : 0.995; }
+    for (const b of B) if (!b.fixed && !b.asleep) { const k = b.air ? 0.985 : 0.9998; b.vy -= G * b.gs * DT; if (b.mag) b.vx -= 2.5 * Math.sign(b.x) * Math.min(1, Math.abs(b.x)) * DT; b.vx *= k; b.vy *= k; b.w *= b.air ? 0.98 : 0.9995; b.touch = 0; }
     const Ws = B.map(worldOf), box = Ws.map((w) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const p of w.v) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } return [x0, x1, y0, y1]; });
     const cs = [], seen = new Map();
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
@@ -106,6 +106,8 @@ function step(W) {
         if (a.glue && !a.stuck) a.stuck = b.id;
         if (b.glue && !b.stuck) b.stuck = a.id;
         const glued = (a.glue && a.stuck === b.id) || (b.glue && b.stuck === a.id);
+        // how firmly each block is held: two points (a face down) or two things touching it can hold it still; one corner can't
+        a.touch = (a.touch || 0) + c.pts.length; b.touch = (b.touch || 0) + c.pts.length;
         for (const pt of c.pts) {
             const key = a.id + "|" + b.id + "|" + pt.key, old = W.cache.get(key);
             const ra = sub(pt.p, [a.x, a.y]), rb = sub(pt.p, [b.x, b.y]), n = c.n, t = [-n[1], n[0]];
@@ -141,7 +143,7 @@ function step(W) {
     for (const b of B) {
         if (b.fixed || b.asleep) continue;
         b.x += b.vx * DT; b.y += b.vy * DT; b.a += b.w * DT;
-        const calm = Math.hypot(b.vx, b.vy) < SLEEP_V && Math.abs(b.w) < SLEEP_V * 2;
+        const calm = Math.hypot(b.vx, b.vy) < SLEEP_V && Math.abs(b.w) < SLEEP_W && b.touch >= 2;
         b.still = calm ? b.still + DT : 0;
         // off the platform and dropping: gone for good
         if (b.y < -PLATFORM.h - 2) b.fell = true;
@@ -158,13 +160,14 @@ function height(W) {
 
 // drop one block and run until everything is still (or MAX seconds). Gives the blocks after, which fell, the recording
 // (FPS frames of [x, y, angle] for each block that moved) and the new height
-const FPS = 30, MAX = 9;
+const FPS = 30, MAX = 12;
 function drop(blocks, piece) {
     const W = makeWorld(blocks);
     // the tower wakes for a new block, so a lopsided one can tip it
     for (const b of W.bodies) if (!b.fixed) b.asleep = false;
     const P = makeBody(piece.id, piece.pts, 0, 0, 0, false, piece.trait);
-    putAt(P, piece.x, piece.y, piece.a);
+    // nothing balances perfectly on a point: every drop starts a hair off true
+    putAt(P, piece.x, piece.y, piece.a + 0.002);
     // spinny drops turning, drifty gets a shove outwards
     const T = TRAITS[piece.trait] || {};
     if (T.spin) P.w = T.spin;
