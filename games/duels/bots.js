@@ -1891,6 +1891,8 @@ const BOTS = {
             const score = (out.fell.length ? -100 : party ? o.pts * 4 : 0) - tilt * 3 - Math.abs(x) * 0.3 - out.height * 0.15 + k.rng() * 0.2;
             if (!best || score > best.score) best = { score, move: { act: "drop", pick, x: Math.round(x * 100) / 100, rot } };
         })));
+        // a steady hand, not a perfect one: it lands a little off where it aimed
+        best.move.x = Math.round((best.move.x + (k.rng() - 0.5) * 0.5) * 100) / 100;
         return { move: best.move, wait };
     },
     hushbid(v, k) {
