@@ -46,7 +46,7 @@ for (let g = 0; g < games; g++) {
         if (was === "race" && s.phase === "results") {
             const o = s.result.out;
             st.races++;
-            const secs = o.frames.length * o.frame;
+            const secs = o.frames / o.fps;
             st.secs += secs;
             st.longest = Math.max(st.longest, secs);
             st.falls += o.falls.reduce((a, b) => a + b, 0);

@@ -6,6 +6,7 @@
 const { ranked, seats } = require("../rank");
 const P = require("../derby/parts");
 const R = require("../derby/race");
+const RG = require("../derby/ragdoll");
 
 const LANES = 4;
 const COINS = 50;
@@ -108,7 +109,31 @@ function startRace(state, ctx) {
         trained: r.seat !== null && state.did[r.seat] === "train", rested: r.seat !== null && state.did[r.seat] === "rest",
         grudge: state.lastWinner !== null && state.lastWinner !== state.runners.indexOf(r) ? state.lastWinner : undefined,
     }));
-    const out = R.runRace(ctx.rng, input, state.track);
+    // the race sim gives each runner's speeds and moods; the physics race runs on those, once, here, and every screen plays
+    // back its recording, so the finish is whatever the legs managed
+    const plan = R.runRace(ctx.rng, input, state.track).plan;
+    const sim = RG.raceSim(state.runners.map((r) => Object.fromEntries(P.SLOTS.map((s) => [s, P.show(r.build[s])]))), plan, state.track);
+    const out = { time: sim.time, finish: sim.finish, falls: sim.falls, knocks: sim.knocks, fps: sim.fps, frames: sim.rec.length, rec: pack(sim.rec), ev: plan.ev.concat(sim.ev).sort((a, b) => a.t - b.t) };
+    state.phase = "race";
+    state.startAt = ctx.now() + COUNT_MS;
+    state.result = { track: state.track, out, ...score(state, out, final), names: state.runners.map((r) => r.name) };
+    state.deadline = state.startAt + Math.round((sim.rec.length / sim.fps) * 1000) + 1500;
+    const n = state.race;
+    ctx.later(state.deadline - ctx.now(), () => { if (state.race === n && state.phase === "race") settle(state, ctx); });
+}
+
+// the recording, small enough to send: every frame, each runner's [x, y, tilt, front leg, back leg, neck, tail] as whole
+// numbers (SCALES in the site's derby/RaceView.js undo them), in base64
+const SCALES = [8, 8, 50, 4000, 4000, 100, 100];
+function pack(rec) {
+    const a = new Int16Array(rec.length * rec[0].length * 7);
+    let k = 0;
+    for (const f of rec) for (const p of f) for (let j = 0; j < 7; j++) a[k++] = clamp(Math.round(p[j] * SCALES[j]), -32767, 32767);
+    return Buffer.from(a.buffer).toString("base64");
+}
+
+// prizes and points from a finish
+function score(state, out, final) {
     const pay = state.runners.map(() => 0);
     const pts = state.runners.map(() => 0);
     out.finish.forEach((i, place) => {
@@ -121,13 +146,7 @@ function startRace(state, ctx) {
         for (const s of ["tail", "gear"]) { const q = P.def(s, r.build[s].id).q; if (q === "showy") c += 4; }
         pay[i] = c;
     });
-    state.phase = "race";
-    state.startAt = ctx.now() + COUNT_MS;
-    const dur = Math.round(out.frames.length * out.frame * 1000);
-    state.result = { track: state.track, out, pay, pts, names: state.runners.map((r) => r.name) };
-    state.deadline = state.startAt + dur;
-    const n = state.race;
-    ctx.later(state.deadline - ctx.now(), () => { if (state.race === n && state.phase === "race") settle(state, ctx); });
+    return { pay, pts };
 }
 
 function settle(state, ctx) {
@@ -183,7 +202,7 @@ function pub(state) {
     // the race only goes out once it has started, so nobody sees the result coming in the stable
     if ((state.phase === "race" || state.phase === "results" || state.phase === "done") && state.result) {
         const { out, pay, pts } = state.result;
-        v.run = { frame: out.frame, frames: out.frames, ev: out.ev, time: out.time, finish: out.finish, falls: out.falls, pay, pts };
+        v.run = { ...out, pay, pts };
     }
     return v;
 }

@@ -2,28 +2,38 @@
 // timeline (positions every FRAME seconds plus events like falls and rocket boosts) to play back.
 // Each runner moves on its two legs: every leg pushes on its own stride, so mismatched legs surge and lurch, and a long leg
 // on one end tips the body (good uphill when the front is longer, good downhill when the back is).
-const { SLOTS, def, totals } = require("./parts");
+const { SLOTS, def, totals, valueOf } = require("./parts");
 
 const LEN = 470;
 const DT = 0.1;
 const FRAME = 0.2;
 const CAP = 60;
 const TRACKS = {
-    mud: { name: "Mud Flats", icon: "🟫" },
-    hill: { name: "Hill Climb", icon: "⛰️" },
+    mud: { name: "Mud Flats", icon: "🥾" },
+    hill: { name: "Hill Climb", icon: "🏔️" },
     hurdle: { name: "Hurdle Dash", icon: "🚧" },
     water: { name: "River Run", icon: "🌊" },
     ice: { name: "Ice Rink", icon: "🧊" },
     wind: { name: "Windy Cliffs", icon: "🌬️" },
     curve: { name: "Twisty Canyon", icon: "🌀" },
-    down: { name: "Downhill Derby", icon: "🛝" },
+    down: { name: "Downhill Derby", icon: "📉" },
     grand: { name: "Grand Prix", icon: "🏆" },
 };
 const KINDS = ["mud", "hill", "hurdle", "water", "ice", "wind", "curve", "down"];
-const FALL = { flat: 0.012, mud: 0.025, hill: 0.015, down: 0.05, hurdle: 0.02, water: 0.006, ice: 0.1, wind: 0.03, curve: 0.04 };
+const FALL = { flat: 0.022, mud: 0.045, hill: 0.03, down: 0.09, hurdle: 0.036, water: 0.012, ice: 0.17, wind: 0.055, curve: 0.07 };
+// joints: a stiff leg clonks and lurches, a floppy one folds and wobbles
+const J_AMP = [1.5, 1, 1.3, 1.7];
+const J_FALL = [1.25, 1, 1.2, 1.5];
+const zz = (p) => (p && p.z) || 1;
+const jn = (p) => (p && p.j !== undefined ? p.j : 1);
 // how hard each gait pushes in pulses: 0 is smooth (wheels), bigger is lurchier
 const AMP = { step: 0.16, hop: 0.32, roll: 0, rock: 0.26, waddle: 0.22, slither: 0.1, skitter: 0.07 };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// a leg's shove: what it adds to tipping the body
+const shove = (p) => (p ? ["spd", "acc", "jump"].reduce((n, k) => n + Math.max(0, valueOf(p, k) || 0), 0) : 0);
+const ROLLS = ["roll", "slither", "skitter"];
+// the TV's physics decides these itself
+const TV_DECIDES = ["fall", "flip", "faceplant", "topple", "trip", "hurdle", "stumble", "finish", "lead", "wobble", "lucky", "droptail", "bumped"];
 
 // a track: mostly its theme, with flats and a bit of something else; the Grand Prix is a bit of everything
 function makeTrack(rng, theme) {
@@ -61,8 +71,14 @@ function setup(r, i) {
     const pure = Math.max(0, ...Object.values(animals));
     return {
         i, T, q, t: new Set(r.traits || []), r,
-        legs: [{ stride: 6 + F.len * 2.5, amp: AMP[F.gait], ph: 0 }, { stride: 6 + B.len * 2.5, amp: AMP[B.gait], ph: Math.PI * 0.7 }],
-        tilt: F.len - B.len, junk, pure,
+        legs: [{ stride: 6 + F.len * zz(r.build.front) * 2.5, amp: AMP[F.gait] * J_AMP[jn(r.build.front)], ph: 0 }, { stride: 6 + B.len * zz(r.build.back) * 2.5, amp: AMP[B.gait] * J_AMP[jn(r.build.back)], ph: Math.PI * 0.7 }],
+        jfall: J_FALL[jn(r.build.front)] * J_FALL[jn(r.build.back)], floppy: jn(r.build.front) === 3 || jn(r.build.back) === 3,
+        tilt: F.len * zz(r.build.front) - B.len * zz(r.build.back), junk, pure,
+        // long legs stride faster but wobble more, a long tail steadies, a long neck stretches for the line
+        long: (zz(r.build.front) + zz(r.build.back)) / 2, tailZ: zz(r.build.tail), neckZ: zz(r.build.neck),
+        // pitch: each leg's shove tips the body, weight carries the swing, gravity and balance pull it back
+        pf: ROLLS.includes(F.gait) ? shove(r.build.front) * 0.3 : shove(r.build.front), pb: ROLLS.includes(B.gait) ? shove(r.build.back) * 0.3 : shove(r.build.back),
+        mass: clamp(1 + 0.07 * T.wt, 0.6, 1.9), th: 0, om: 0,
         x: 0, v: 0, stun: 0, boost: 0, boostM: 1, noise: 0, prop: 0, falls: 0, done: null,
         once: { rocket: 1, fire: 1, jet: 2, lucky: 1, drop: 1, honk: 1, loud: 1, roar: 1, jinx: 1 },
         moody: 1, popped: false, back: 0, met: {},
@@ -72,7 +88,7 @@ function setup(r, i) {
 function runRace(rng, runners, track) {
     const hs = runners.map(setup);
     const ev = [];
-    const frames = [];
+    const frames = [], pitch = [], pace = [];
     const say = (t, h, e) => { if (ev.length < 160) ev.push({ t: Math.round(t * 10) / 10, r: h.i, e }); };
     const has = (h, q) => h.q[q] || 0;
     const tr = (h, t) => h.t.has(t);
@@ -86,18 +102,39 @@ function runRace(rng, runners, track) {
     const fall = (t, h, why) => {
         if (h.once.lucky && (tr(h, "lucky") || has(h, "lucky"))) { h.once.lucky = 0; say(t, h, "lucky"); return; }
         if (h.once.drop && has(h, "drop")) { h.once.drop = 0; say(t, h, "droptail"); return; }
-        let d = 1.6;
+        let d = why === "flip" ? 1.4 : why === "faceplant" ? 1.9 : why === "topple" ? 2.6 : 1.6;
         if (has(h, "shell")) d *= 0.25;
         if (has(h, "squish") || has(h, "padded") || tr(h, "rubber")) d *= 0.5;
         if (has(h, "getup") || has(h, "tuck")) d *= 0.6;
         if (tr(h, "fragile")) d *= 2;
         h.stun = Math.max(h.stun, d);
+        h.fell = true;
         h.falls++;
         if (has(h, "float") && !h.popped && rng() < 0.3) { h.popped = true; say(t, h, "pop"); }
         else say(t, h, why || "fall");
         for (const o of hs) if (o !== h && tr(o, "scaredy") && Math.abs(o.x - h.x) < 25 && !o.done) scare(t, o, "scared");
     };
 
+    // how well this runner goes on a kind of ground
+    const terr = (h, seg) => {
+        const T = h.T;
+        let f = 1;
+        if (seg === "mud") f = has(h, "mudlark") || tr(h, "mudder") ? 1 : clamp(0.35 + 0.07 * T.grip + (has(h, "sweep") ? 0.1 : 0), 0.3, 1.05);
+        else if (seg === "hill") f = clamp(0.38 + 0.07 * T.climb + 0.04 * h.tilt + (tr(h, "mountain") ? 0.12 : 0), 0.3, 1.15);
+        else if (seg === "down") f = 1.12 - 0.03 * h.tilt + (tr(h, "demon") ? 0.12 : 0) + (has(h, "glide") ? 0.1 : 0) + (has(h, "roll") ? 0.25 : 0) + (has(h, "umbrella") ? 0.08 : 0);
+        else if (seg === "water") f = clamp(0.3 + 0.08 * T.swim, 0.3, 1.2) * (tr(h, "waterbaby") ? 1.15 : 1) * (tr(h, "hydrophobe") ? 0.7 : 1) * (has(h, "frenzy") ? 1.25 : 1) * (has(h, "boat") ? 1.2 : 1) * (has(h, "outboard") ? 1.6 : 1) * (has(h, "soggy") ? 0.75 : 1) * (has(h, "quack") ? 1.05 : 1) * (has(h, "graceful") ? 1.06 : 1);
+        else if (seg === "ice") f = has(h, "skate") || has(h, "iceskate") ? 1.25 : clamp(0.55 + 0.04 * T.grip + (has(h, "snowshoe") ? 0.25 : 0), 0.5, 1.05);
+        else if (seg === "wind") f = has(h, "sail") ? 1.35 : tr(h, "bigbones") ? 1 : clamp(0.55 + 0.07 * T.wt - (has(h, "umbrella") ? 0.15 : 0) - (has(h, "float") ? 0.1 : 0), 0.35, 1);
+        else if (seg === "curve") f = clamp(0.5 + 0.06 * T.bal + (has(h, "corner") ? 0.15 : 0) + (tr(h, "cutter") ? 0.12 : 0) + (has(h, "sideways") ? 0.15 : 0) + (has(h, "graceful") ? 0.06 : 0) - (has(h, "long") ? 0.12 : 0), 0.4, 1.1);
+        if (seg === "mud" && has(h, "boing")) f *= 0.6;
+        if (has(h, "wheel") || has(h, "unicycle")) f *= seg === "flat" || seg === "down" ? 1.2 : seg === "mud" || seg === "water" ? 0.5 : 1;
+        if (has(h, "tread") || has(h, "skitter")) f = Math.max(f, has(h, "tread") ? 0.8 : 0.7);
+        if (has(h, "outboard") && seg !== "water") f *= 0.92;
+        if (has(h, "sail") && seg !== "wind") f *= 0.95;
+        if (has(h, "strut")) f *= seg === "flat" ? 1.1 : 0.93;
+        if (has(h, "sideways") && seg === "flat") f *= 0.94;
+        return f;
+    };
     let t = 0, lastAll = null;
     let order = hs.map((h) => h.i);
     while (t < CAP + 3) {
@@ -107,22 +144,9 @@ function runRace(rng, runners, track) {
             const T = h.T;
             const seg = segAt(track, h.x);
             const p = clamp(h.x / track.len, 0, 1);
-            if (h.stun > 0) { h.stun -= DT; h.v = Math.max(0, h.v - 30 * DT); h.x += h.v * DT; continue; }
-            let f = 1;
-            if (seg === "mud") f = has(h, "mudlark") || tr(h, "mudder") ? 1 : clamp(0.35 + 0.07 * T.grip + (has(h, "sweep") ? 0.1 : 0), 0.3, 1.05);
-            else if (seg === "hill") f = clamp(0.38 + 0.07 * T.climb + 0.04 * h.tilt + (tr(h, "mountain") ? 0.12 : 0), 0.3, 1.15);
-            else if (seg === "down") f = 1.12 - 0.03 * h.tilt + (tr(h, "demon") ? 0.12 : 0) + (has(h, "glide") ? 0.1 : 0) + (has(h, "roll") ? 0.25 : 0) + (has(h, "umbrella") ? 0.08 : 0);
-            else if (seg === "water") f = clamp(0.3 + 0.08 * T.swim, 0.3, 1.2) * (tr(h, "waterbaby") ? 1.15 : 1) * (tr(h, "hydrophobe") ? 0.7 : 1) * (has(h, "frenzy") ? 1.25 : 1) * (has(h, "boat") ? 1.2 : 1) * (has(h, "outboard") ? 1.6 : 1) * (has(h, "soggy") ? 0.75 : 1) * (has(h, "quack") ? 1.05 : 1) * (has(h, "graceful") ? 1.06 : 1);
-            else if (seg === "ice") f = has(h, "skate") || has(h, "iceskate") ? 1.25 : clamp(0.55 + 0.04 * T.grip + (has(h, "snowshoe") ? 0.25 : 0), 0.5, 1.05);
-            else if (seg === "wind") f = has(h, "sail") ? 1.35 : tr(h, "bigbones") ? 1 : clamp(0.55 + 0.07 * T.wt - (has(h, "umbrella") ? 0.15 : 0) - (has(h, "float") ? 0.1 : 0), 0.35, 1);
-            else if (seg === "curve") f = clamp(0.5 + 0.06 * T.bal + (has(h, "corner") ? 0.15 : 0) + (tr(h, "cutter") ? 0.12 : 0) + (has(h, "sideways") ? 0.15 : 0) + (has(h, "graceful") ? 0.06 : 0) - (has(h, "long") ? 0.12 : 0), 0.4, 1.1);
-            if (seg === "mud" && has(h, "boing")) f *= 0.6;
-            if (has(h, "wheel") || has(h, "unicycle")) f *= seg === "flat" || seg === "down" ? 1.2 : seg === "mud" || seg === "water" ? 0.5 : 1;
-            if (has(h, "tread") || has(h, "skitter")) f = Math.max(f, has(h, "tread") ? 0.8 : 0.7);
-            if (has(h, "outboard") && seg !== "water") f *= 0.92;
-            if (has(h, "sail") && seg !== "wind") f *= 0.95;
-            if (has(h, "strut")) f *= seg === "flat" ? 1.1 : 0.93;
-            if (has(h, "sideways") && seg === "flat") f *= 0.94;
+            if (h.stun > 0) { if (!h.fell) h.pace = 0; h.th *= 0.7; h.om = 0; h.stun -= DT; h.v = Math.max(0, h.v - 30 * DT); h.x += h.v * DT; continue; }
+            h.fell = false;
+            let f = terr(h, seg);
 
             // stamina fades the second half
             let drain = clamp(0.32 - 0.035 * T.stam, 0, 0.32) * (has(h, "sprinter") ? 2 : 1) * (tr(h, "lungs") ? 0.5 : 1) * (has(h, "whip") ? 1.4 : 1) * (has(h, "saggy") ? 1.3 : 1);
@@ -193,9 +217,11 @@ function runRace(rng, runners, track) {
             if (h.once.roar && has(h, "roar") && t > 1.5) { h.once.roar = 0; if (ahead) { say(t, h, "roar"); scare(t, ahead, "scared"); } }
             if (h.boost > 0) { h.boost -= DT; m *= h.boostM; }
 
-            h.noise = clamp(h.noise + (rng() - 0.5) * 0.02, -0.06, 0.06);
-            const top = 15 + 1.8 * Math.max(0.5, T.spd);
+            h.noise = clamp(h.noise + (rng() - 0.5) * 0.04, -0.12, 0.12);
+            if (h.floppy && rng() < 0.006) { h.stun = 0.7; say(t, h, "wobble"); }
+            const top = 15 + 1.8 * Math.max(0.5, T.spd) + 5 * (h.long - 1);
             const target = top * f * m * (1 + h.noise);
+            h.pace = m * (1 + h.noise);
             const acc = (6 + 2 * Math.max(0, T.acc)) * clamp(1.2 - 0.05 * T.wt, 0.6, 1.3);
             h.v = h.v < target ? Math.min(target, h.v + acc * DT) : Math.max(target, h.v - 25 * DT);
             if (has(h, "autopilot")) h.noise = 0;
@@ -203,14 +229,26 @@ function runRace(rng, runners, track) {
             let pulse = 0;
             for (const L of h.legs) { L.ph += (h.v * DT / L.stride) * Math.PI * 2; pulse += L.amp * Math.sin(L.ph); }
             const lurch = Math.abs(h.legs[0].amp * Math.sin(h.legs[0].ph) - h.legs[1].amp * Math.sin(h.legs[1].ph));
-            let dx = h.v * (1 + pulse * 0.5) * DT;
+            // rearing up and nosing down: 4 small steps per tick, the legs' phases eased between
+            const vk = clamp(h.v / 20, 0, 1.4);
+            for (let k = 1; k <= 4; k++) {
+                const back = (1 - k / 4) * (h.v * DT / 1) * Math.PI * 2;
+                const sF = Math.max(0, Math.sin(h.legs[0].ph - back / h.legs[0].stride)) * clamp(1 - (h.th - 20) / 30, 0, 1);
+                const sB = Math.max(0, Math.sin(h.legs[1].ph - back / h.legs[1].stride)) * clamp(1 + (h.th + 15) / 25, 0, 1);
+                const al = 120 * h.mass * vk * (h.pf * sF - h.pb * sB) - (20 + 2 * Math.max(0, T.bal)) * h.th / h.mass - (h.th < -12 ? 90 * (h.th + 12) : 0) - (2.3 / h.mass) * h.om;
+                h.om += al * DT / 4;
+                h.th += h.om * DT / 4;
+            }
+            if (h.th > 80 || h.th < -55) { const up = h.th > 0; h.th = 0; h.om = 0; fall(t, h, up ? "topple" : "faceplant"); }
+            let dx = h.v * (1 + pulse * 0.5) * clamp(1 - Math.abs(h.th) / 110, 0.45, 1) * DT;
             if (h.back > 0) { h.back -= DT; dx = -dx * 0.5; }
             const was = h.x;
             h.x += dx;
             if (h.done !== null) continue;
 
             // falling over: terrain, balance, wobbly legs and a long leg on one end all add up
-            let fm = clamp(1.7 - 0.13 * T.bal, 0.15, 2.2) * (1 + 0.12 * Math.abs(h.tilt)) * (1 + lurch * 1.5);
+            let fm = clamp(1.7 - 0.13 * T.bal, 0.15, 2.2) * (1 + 0.12 * Math.abs(h.tilt)) * (1 + lurch * 2.5) * h.jfall;
+            fm *= (1 + 0.8 * Math.max(0, h.long - 1)) * (1.15 - 0.15 * h.tailZ);
             if (has(h, "bow")) fm *= 0.4;
             if (has(h, "tall") || has(h, "unicycle")) fm *= 2;
             if (has(h, "bobble") || has(h, "floppy")) fm *= 1.25;
@@ -226,7 +264,7 @@ function runRace(rng, runners, track) {
             if (seg === "down" && has(h, "chute")) fm = 0;
             if (has(h, "tread") || has(h, "autopilot")) fm *= 0.6;
             if (has(h, "panic") && h.boost > 0 && h.boostM > 1.2) fm *= 1.5;
-            if (rng() < FALL[seg] * DT * fm) fall(t, h);
+            if (rng() < FALL[seg] * DT * fm) fall(t, h, h.v > 24 && rng() < 0.35 ? "flip" : (seg === "hill" || seg === "mud") && rng() < 0.45 ? "faceplant" : "fall");
 
             // hurdles crossed this tick
             for (const hx of track.hurdles) if (was < hx && h.x >= hx) {
@@ -236,7 +274,7 @@ function runRace(rng, runners, track) {
                     if (T.jump > 6 || has(h, "boing") || has(h, "bound")) { h.boost = 1; h.boostM = 1.15; }
                 } else { h.stun = Math.max(h.stun, 0.9); h.x = hx - 1; say(t, h, "hurdle"); }
             }
-            const reach = has(h, "reach") ? 2 + 3 * has(h, "reach") : 0;
+            const reach = (has(h, "reach") ? 2 + 3 * has(h, "reach") : 0) + Math.max(0, h.neckZ - 1) * 4;
             if (h.x + reach >= track.len) { h.done = t; say(t, h, "finish"); }
         }
 
@@ -259,14 +297,26 @@ function runRace(rng, runners, track) {
         order = now;
 
         t += DT;
-        if (Math.round(t / DT) % Math.round(FRAME / DT) === 0) frames.push(hs.map((h) => Math.round(h.x * 10) / 10));
+        if (Math.round(t / DT) % Math.round(FRAME / DT) === 0) { frames.push(hs.map((h) => Math.round(h.x * 10) / 10)); pitch.push(hs.map((h) => Math.round(h.th))); pace.push(hs.map((h) => Math.round((h.pace || 0) * 100) / 100)); }
         if (hs.every((h) => h.done !== null)) { if (lastAll === null) lastAll = t; if (t - lastAll > 2) break; }
         if (t >= CAP && lastAll === null) break;
     }
     // unfinished runners rank by how far they got
     const time = hs.map((h) => (h.done !== null ? Math.round(h.done * 100) / 100 : CAP + (track.len - h.x) / 10));
     const finish = hs.map((h) => h.i).sort((a, b) => time[a] - time[b]);
-    return { frame: FRAME, frames, ev, time, finish, falls: hs.map((h) => h.falls), len: track.len };
+    // what the TV needs to run the race itself with physics: each runner's speed, grip on each ground, jump, and its moods over time
+    const plan = {
+        frame: FRAME, pace,
+        runners: hs.map((h) => ({
+            top: Math.round((15 + 1.8 * Math.max(0.5, h.T.spd) + 5 * (h.long - 1)) * 10) / 10,
+            acc: Math.round((6 + 2 * Math.max(0, h.T.acc)) * clamp(1.2 - 0.05 * h.T.wt, 0.6, 1.3) * 10) / 10,
+            jump: has(h, "boing") || has(h, "glide") || has(h, "float") ? 1 : Math.round(clamp(0.3 + 0.085 * h.T.jump + (tr(h, "jumper") ? 0.15 : 0) + (has(h, "lookout") ? 0.08 : 0), 0.08, 0.97) * 100) / 100,
+            bal: Math.round(h.T.bal * 10) / 10, wt: Math.round(h.T.wt * 10) / 10,
+            tf: Object.fromEntries(Object.keys(FALL).map((k) => [k, Math.round(terr(h, k) * 100) / 100])),
+        })),
+        ev: ev.filter((e) => !TV_DECIDES.includes(e.e)),
+    };
+    return { frame: FRAME, frames, pitch, plan, ev, time, finish, falls: hs.map((h) => h.falls), len: track.len };
 }
 
 module.exports = { TRACKS, KINDS, LEN, makeTrack, runRace };

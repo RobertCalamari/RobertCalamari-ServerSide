@@ -4,7 +4,7 @@ const P = require("./parts");
 const R = require("./race");
 
 function mulberry(a) { return function () { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-const inner = (p) => ({ uid: p.uid, slot: p.slot, id: p.id, r: { ...p.r }, q: p.qs / 100 });
+const inner = (p) => ({ uid: p.uid, slot: p.slot, id: p.id, r: { ...p.r }, q: p.qs / 100, ...(p.j !== undefined ? { j: p.j } : {}), ...(p.z !== undefined ? { z: p.z } : {}) });
 const PRACTICE = R.makeTrack(mulberry(4242), "grand");
 
 function speed(build, traits, track, runs) {
@@ -43,7 +43,7 @@ function choose(v, k) {
         if (o.sold || o.price > coins) return;
         let g = 0;
         if (o.kind === "part") g = speed(with_(o.part.slot, inner(o.part)), traits, track, runs) - base;
-        else if (o.kind === "lesson") g = traits.includes(o.trait) ? -9 : speed(build, traits.concat([o.trait]), track, runs) - base + 0.2;
+        else if (o.kind === "lesson") g = traits.includes(o.trait) || traits.length >= 6 ? -9 : speed(build, traits.concat([o.trait]), track, runs) - base + 0.2;
         else { const bad = me.traits.filter((t) => !t.good); g = bad.length ? speed(build, traits.filter((t) => t !== bad[0].id), track, runs) - base + 0.3 : -9; }
         // a part also counts for the races after this one, judged on the practice track too
         if (o.kind === "part" && hard) g = g * 0.6 + (speed(with_(o.part.slot, inner(o.part)), traits, PRACTICE, 2) - speed(build, traits, PRACTICE, 2)) * 0.4;

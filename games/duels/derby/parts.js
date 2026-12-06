@@ -319,11 +319,22 @@ const pick = (rng, a) => a[Math.floor(rng() * a.length)];
 const def = (slot, id) => PARTS[slot].find((p) => p.id === id);
 
 // a fresh part: lvl nudges the rolls up (0 = anything, 1 = the best), every stat rolls on its own
+// legs that bend: each one rolls how many joints it has. 0 is a stiff stick that clonks along, 3 folds every which way
+const JOINTED = ["nag", "race", "pony", "chicken", "frog", "flipper", "cheetah", "camel", "goat", "ostrich", "roo", "deer", "gecko", "crab", "bunny", "mech", "bone", "skate"];
+// legs, tails and necks come in sizes: mostly about normal, some stubby, some extra long
+const SIZED = ["front", "back", "tail", "neck"];
+const rollSize = (rng) => { const r = rng(); return Math.round((r < 0.15 ? 0.65 + rng() * 0.2 : r < 0.85 ? 0.9 + rng() * 0.25 : 1.2 + rng() * 0.3) * 100) / 100; };
+const rollJoints = (rng) => { const r = rng(); return r < 0.2 ? 0 : r < 0.7 ? 1 : r < 0.95 ? 2 : 3; };
+
+// a fresh part: lvl nudges the rolls up (0 = anything, 1 = the best), every stat rolls on its own
 function makePart(rng, slot, id, lvl = 0.5, uid = 0) {
     const d = def(slot, id);
     const r = {};
     for (const k of Object.keys(d.s)) r[k] = Math.max(0, Math.min(1, lvl - 0.25 + rng() * 0.5 + (rng() - 0.5) * 0.3));
-    return { uid, slot, id, r, q: Math.max(0, Math.min(1, lvl - 0.2 + rng() * 0.4)) };
+    const p = { uid, slot, id, r, q: Math.max(0, Math.min(1, lvl - 0.2 + rng() * 0.4)) };
+    if ((slot === "front" || slot === "back") && JOINTED.includes(id)) p.j = rollJoints(rng);
+    if (SIZED.includes(slot)) p.z = rollSize(rng);
+    return p;
 }
 const avgRoll = (p) => { const v = Object.values(p.r); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : p.q; };
 const gradeOf = (p) => GRADE_AT.filter((g) => avgRoll(p) >= g).length;
@@ -347,10 +358,12 @@ function totals(build) {
 // what the phone and TV get for a part
 function show(p) {
     const d = def(p.slot, p.id);
-    const out = { uid: p.uid, slot: p.slot, id: p.id, name: d.name, a: d.a, grade: gradeOf(p), price: priceOf(p), q: d.q || null, qs: Math.round(p.q * 100), s: {}, r: Object.fromEntries(Object.entries(p.r).map(([k, v]) => [k, Math.round(v * 100) / 100])) };
+    const out = { uid: p.uid, slot: p.slot, id: p.id, name: d.name, a: d.a, grade: gradeOf(p), price: priceOf(p), q: d.q || null, qt: d.q ? QUIRKS[d.q] : null, qs: Math.round(p.q * 100), s: {}, r: Object.fromEntries(Object.entries(p.r).map(([k, v]) => [k, Math.round(v * 100) / 100])) };
     for (const k of Object.keys(d.s)) out.s[k] = Math.round(valueOf(p, k) * 10) / 10;
     if (d.len) Object.assign(out, { len: d.len, gait: d.gait, foot: d.foot });
+    if (p.j !== undefined) out.j = p.j;
+    if (p.z !== undefined) out.z = p.z;
     return out;
 }
 
-module.exports = { SLOTS, STATS, GRADES, PARTS, LEGS, QUIRKS, TRAITS, BORN, GOOD, BAD, THEMES, pick, def, makePart, avgRoll, gradeOf, valueOf, priceOf, train, totals, show };
+module.exports = { JOINTED, SLOTS, STATS, GRADES, PARTS, LEGS, QUIRKS, TRAITS, BORN, GOOD, BAD, THEMES, pick, def, makePart, avgRoll, gradeOf, valueOf, priceOf, train, totals, show };
