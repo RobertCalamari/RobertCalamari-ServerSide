@@ -449,7 +449,7 @@ const wt = (p) => (p && p.s && p.s.wt) || 0;
 const power = (p) => (p && p.s ? ["spd", "acc", "jump"].reduce((n, k) => n + Math.max(0, p.s[k] || 0), 0) : 5);
 const rot = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const KNOBS = { grip: 1, strength: 1, inertia: 3, cf: 50, k: 600, damp: 35, legK: 380, swing: 1, legMass: 0.3, headMass: 1, jolt: 0.4, hold: 1, minStep: 1.1, scuff: 0.15, kick: 8, kickStep: 3, skid: 0.15, fret: 1, lean0: 0.9, lean1: 1.4 };
+const KNOBS = { grip: 1, strength: 1, inertia: 3, cf: 50, k: 600, damp: 35, legK: 380, swing: 1, legMass: 0.3, headMass: 1, jolt: 0.4, hold: 1, minStep: 1.1, scuff: 0.15, kick: 8, kickStep: 3, skid: 0.15, fret: 1, lean0: 0.9, lean1: 1.4, bal: 1, balK: 18, balD: 6, balCap: 30, balAir: 0.5, drive: 8 };
 
 const legOf = (B, L, ph) => {
     const p = B.build[L.slot] || {}, id = p.id || "nag";
@@ -537,6 +537,12 @@ function step(B, dt, env) {
         if (touch(ft, rv, mu, env.tread ? 0 : cap) > 0) feet++;
     }
     for (const p of B.pts) touch(p, [0, 0], KNOBS.skid, 1e9);
+    // balance: like any animal it keeps itself level with the ground under it, hardest with a foot down. A big enough knock
+    // still tips it over, and on its side or back it heaves itself the right way up
+    if (KNOBS.bal) {
+        const sl = env.ground ? (env.ground(B.X + 6) - env.ground(B.X - 6)) / 12 : 0, err = wrap(B.th + Math.atan(sl)), on = feet ? Math.min(1, env.grip(B.X)) : KNOBS.balAir, cap = KNOBS.bal * B.M * G * KNOBS.balCap * on;
+        tq += clamp(-KNOBS.bal * B.I * (KNOBS.balK * err + KNOBS.balD * B.om) * on, -cap, cap);
+    }
     // head and tail: weights on springy joints, swung by the body's lurches, pulling back on it; they hit the ground too
     for (const P of [B.head, B.tail]) {
         const j = rot(P.at[0], P.at[1], B.th), arm = rot(P.arm[0], P.arm[1], B.th + P.a);
@@ -549,6 +555,8 @@ function step(B, dt, env) {
         const tip = rot(P.at[0], P.at[1], 0);
         touch([tip[0] + rot(P.arm[0], P.arm[1], P.a)[0], tip[1] + rot(P.arm[0], P.arm[1], P.a)[1]], [0, 0], KNOBS.skid, 1e9);
     }
+    // its stride carries it at the pace it means to go: with a foot down and the right way up it settles to that speed
+    if (KNOBS.drive && env.want !== undefined) fx += KNOBS.drive * B.M * (env.want - B.vx) * (feet ? 1 : 0.2) * clamp((KNOBS.lean1 - Math.abs(wrap(B.th))) / (KNOBS.lean1 - KNOBS.lean0), 0, 1);
     fx -= env.drag(B.X) * B.M * B.vx;
     if (env.tether !== undefined) fx += B.M * (22 * (env.tether - B.X) - 8 * B.vx);
     tq -= B.I * 0.6 * B.om; // air and joints soak up a little spin
@@ -641,7 +649,7 @@ function raceSim(builds, plan, track, { dt = 1 / 120, trace } = {}) {
             if (KNOBS.hold && q[0] > 0 && q[1] > 0) { const k = q[0] < q[1] ? 0 : 1; r.hold[k] += ph[k] - r.last[k]; ph[k] = r.last[k]; }
             r.last = ph;
             swingLegs(B, ph[0], ph[1], dt);
-            Object.assign(r.env, { t, posts: r.posts, roll: sp });
+            Object.assign(r.env, { t, posts: r.posts, roll: sp, want: r.v });
             const out = step(B, dt, r.env);
             if (trace) trace(i, t, B, out, ph);
             for (const h of out.hit) { knocks.push({ r: i, x: Math.round(h.x * SCALE), t: Math.round(t * 10) / 10 }); ev.push({ t: Math.round(t * 10) / 10, r: i, e: "hurdle" }); }
