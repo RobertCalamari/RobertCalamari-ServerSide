@@ -63,7 +63,8 @@ function dropBlock(state, seat, p, ctx) {
     state.blocks = out.after.map((b) => ({ id: b.id, kind: kinds[b.id].kind, trait: kinds[b.id].trait, color: kinds[b.id].color, by: kinds[b.id].by, stuck: b.stuck || undefined, x: round(b.x), y: round(b.y), a: round(b.a) }));
     const party = state.mode === "party";
     const lost = party ? 0 : Math.min(state.lives[seat], out.fell.length);
-    const got = party && !out.fell.length ? o.pts : 0;
+    // hard party: every block that falls costs a point too
+    const got = !party ? 0 : out.fell.length ? (state.hard ? -out.fell.length : 0) : o.pts;
     state.lives[seat] -= lost;
     state.score[seat] += got;
     state.height = round(out.height, 100);
@@ -96,7 +97,7 @@ function pack(rec) {
 
 function pub(state) {
     return {
-        mode: state.mode, round: state.round, rounds: state.rounds, score: state.score,
+        mode: state.mode, hard: state.hard, round: state.round, rounds: state.rounds, score: state.score,
         traits: Object.fromEntries(Object.entries(TRAITS).map(([k, t]) => [k, t.name])),
         phase: state.phase, turn: state.turn, deadline: state.deadline, startAt: state.startAt || null,
         lives: state.lives, max: state.max, offers: state.phase === "aim" ? state.offers : null,
@@ -116,11 +117,12 @@ module.exports = {
         mode: { label: "Mode", values: ["classic", "party"], def: "classic", names: { classic: "Classic", party: "Party" }, icon: "🧱", say: { classic: "Lose a life for every block that falls. Last one standing wins", party: "Harder blocks score more. Most points after the last round wins" } },
         lives: { label: "Lives", values: [3, 5, 7], def: LIVES, icon: "❤️", say: "Classic: lose one for every block that falls off" },
         rounds: { label: "Rounds", values: [3, 5, 8], def: ROUNDS, icon: "🔁", say: "Party: everyone drops once a round" },
+        hard: { label: "Hard mode", values: [false, true], def: false, icon: "💥", say: "Party: every block that falls costs a point" },
     },
     init({ rng, ctx, options = {}, players = 2 }) {
         const max = options.lives || LIVES;
         const mode = options.mode === "party" ? "party" : "classic";
-        const state = { mode, rounds: options.rounds || ROUNDS, round: 1, score: new Array(players).fill(0), lives: new Array(players).fill(max), max, outAt: new Array(players).fill(null), turn: 0, offers: [], blocks: [], height: 0, best: 0, bestBy: null, drops: 0, uid: 0, no: 0, last: null, phase: "aim" };
+        const state = { mode, hard: options.hard === true, rounds: options.rounds || ROUNDS, round: 1, score: new Array(players).fill(0), lives: new Array(players).fill(max), max, outAt: new Array(players).fill(null), turn: 0, offers: [], blocks: [], height: 0, best: 0, bestBy: null, drops: 0, uid: 0, no: 0, last: null, phase: "aim" };
         startTurn(state, ctx, true);
         return state;
     },

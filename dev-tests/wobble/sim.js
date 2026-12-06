@@ -15,7 +15,7 @@ for (let g = 0; g < games; g++) {
     let now = 0;
     const q = [];
     const ctx = { rng, now: () => now, later: (ms, f) => q.push({ t: now + ms, f }) };
-    const s = G.init({ rng, ctx, players: n, options: { mode: process.env.MODE || "classic" } });
+    const s = G.init({ rng, ctx, players: n, options: { mode: process.env.MODE || "classic", hard: !!process.env.HARD } });
     const levels = Array.from({ length: n }, (_, i) => (i === g % n ? "hard" : "easy"));
     const mem = levels.map(() => ({}));
     let steps = 0;
