@@ -213,7 +213,7 @@ function act(state, s, p, ctx) {
     const coins = state.coins[s];
     const offers = state.offers[s];
     const barn = state.barn[s];
-    if (p.act === "ready") { if (barn.length > BARN) return { error: "The barn is full: sell a part first." }; state.ready[s] = true; if (state.ready.every(Boolean)) startRace(state, ctx); return ok; }
+    if (p.act === "ready") { if (barn.length > BARN) return { error: "The barn is full: sell a part first." }; state.ready[s] = true; if (state.ready.every((x, i) => x || (ctx.online && !ctx.online[i]))) startRace(state, ctx); return ok; }
     if (p.act === "unready") { state.ready[s] = false; return ok; }
     if (p.act === "equip") {
         const k = barn.findIndex((b) => b.uid === p.uid);
@@ -326,6 +326,8 @@ module.exports = {
     move(state, seat, p, ctx) {
         if (state.phase !== "stable") return { error: "Wait for the stable." };
         if (!p || typeof p !== "object" || typeof p.act !== "string") return { error: "Bad move." };
+        // the host can start the race once they are set, without waiting on anyone else (a phone gone to sleep, say)
+        if (p.act === "go") { if (!ctx.host) return { error: "Only the host can start the race." }; startRace(state, ctx); return ok; }
         if (state.ready[seat] && p.act !== "unready") return { error: "You're ready: tap Not ready to change things." };
         return act(state, seat, p, ctx);
     },

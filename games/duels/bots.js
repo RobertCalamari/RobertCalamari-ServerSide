@@ -1863,7 +1863,10 @@ const BOTS = {
     },
     derby(v, k) {
         if (v.phase !== "stable" || v.me.ready) return null;
-        return { move: require("./derby/brain").choose(v, k), wait: think(k, [1500, 4000], [900, 2500]) };
+        // never hold the race up: a bot that has fiddled 8 times this visit just readies
+        const n = (k.mem["r" + v.race] = (k.mem["r" + v.race] || 0) + 1);
+        const move = n > 8 && v.me.barn.length <= v.me.barnMax ? { act: "ready" } : require("./derby/brain").choose(v, k);
+        return { move, wait: think(k, [1500, 4000], [900, 2500]) };
     },
     // Wobble Tower: easy drops a block somewhere over the top, hard tries every block, both ways round, along the top,
     // runs the physics on each and drops the one that stays put and leaves the flattest top

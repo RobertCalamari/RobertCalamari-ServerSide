@@ -3,7 +3,7 @@
 // impulses a step push them apart and hold them up with friction. Impulses carry over from step to step so a stack
 // settles instead of shivering, and a drop is over once the whole tower has been still for a moment.
 // The game server runs every drop once and sends the recording; nothing here runs on phones or the TV.
-const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.7, SLEEP_V = 0.06, SLEEP_T = 0.4;
+const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.4, SLEEP_V = 0.04, SLEEP_T = 0.4;
 const PLATFORM = { w: 6, h: 1 };
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];

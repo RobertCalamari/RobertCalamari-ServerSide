@@ -27,7 +27,7 @@ const BOT_NAMES = ["Botsworth", "Chip", "Sprocket", "Pixel", "Gizmo", "Widget", 
 // what a host who isn't playing can still do inside a game
 const HOST_MOVES = {
     cardshop: ["next"], casino: ["begin", "skip", "unpause"], digittarget: ["skip"], slidepuzzle: ["skip"], wordladder: ["skip"], shapeshift: ["skip"],
-    wordmine: ["end"], groupmind: ["next", "hurry"], pricetag: ["hurry"], telesketch: ["next", "hurry"], drinkdrown: ["begin", "finish", "undo", "done", "win"],
+    wordmine: ["end"], groupmind: ["next", "hurry"], pricetag: ["hurry"], telesketch: ["next", "hurry"], drinkdrown: ["begin", "finish", "undo", "done", "win"], derby: ["go"],
 };
 const isBot = (s) => !!(s && s.bot);
 const HOST_GRACE_MS = 15000;
@@ -252,6 +252,8 @@ module.exports = function attachDuels(io) {
     function ctxFor(room, no) {
         return {
             rng: room.match.rng,
+            // which match seats have someone there right now (bots always are)
+            online: room.match.players.map((rs) => !!(room.seats[rs] && room.seats[rs].connected)),
             now: () => Date.now(),
             // run fn later (if this match is still the current one), then re-check and broadcast
             later: (ms, fn) => {
