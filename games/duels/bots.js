@@ -871,6 +871,21 @@ function weatherBot(v, k) {
     return null;
 }
 
+// Ghost Writer: bots don't know anyone, so they write a stock answer for the prompt and guess at random (hard never
+// guesses itself as the writer of someone else's answer, and spreads its guesses around).
+function ghostBot(v, k) {
+    if (v.phase === "write" && !v.me.answer) {
+        const P = G("ghost").PROMPTS.find((p) => p[0] === v.prompt);
+        return { move: { act: "answer", text: pick(k, P ? P[1] : ["No comment"]) }, wait: think(k, [10000, 40000], [8000, 25000]) };
+    }
+    if (v.phase === "guess" && !v.me.mine) {
+        const who = Array.from({ length: k.n }, (_, i) => i);
+        if (v.me.pick.about === null) return { move: { act: "pick", what: "about", s: pick(k, who) }, wait: think(k, [3000, 9000], [2000, 6000]) };
+        if (v.me.pick.by === null) return { move: { act: "pick", what: "by", s: pick(k, who.filter((s) => s !== k.seat && s !== v.me.pick.about)) }, wait: think(k, [1500, 5000], [1000, 3000]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1836,6 +1851,7 @@ const BOTS = {
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
+    ghost: ghostBot,
     paintgrab: paintBot,
     airhockey: hockeyBot,
     molesmash: moleBot,
