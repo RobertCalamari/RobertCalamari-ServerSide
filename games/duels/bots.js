@@ -1909,6 +1909,37 @@ const BOTS = {
         const amt = Math.max(0, Math.min(coins, Math.round(share * (worth / 7) * (k.level === "hard" ? r(k, 0.8, 1.25) : r(k, 0.4, 1.6)))));
         return { move: { act: "bid", amt }, wait: r(k, 1500, 5000) };
     },
+    // split the loot: easy grabs a share of a chest it likes the look of; hard guesses how crowded each chest will be
+    // (others lean to the big ones, and take about what they took before) and picks the best chance-weighted haul
+    loot(v, k) {
+        if (v.phase !== "pick" || v.me.pick !== null || k.mem.round === v.round) return null;
+        k.mem.round = v.round;
+        const ch = v.chests, n = v.coins.length, wait = r(k, 2000, 7000);
+        const weigh = (list) => { let t = list.reduce((a, b) => a + b, 0) * k.rng(); for (let i = 0; i < list.length; i++) if ((t -= list[i]) <= 0) return i; return list.length - 1; };
+        if (k.level !== "hard") {
+            const i = weigh(ch.map((c) => c.value));
+            return { move: { act: "pick", chest: i, amt: Math.max(1, Math.min(ch[i].value, Math.round(ch[i].value * r(k, 0.2, 0.75)))) }, wait };
+        }
+        // what share of a chest people have been taking, from the reveals so far
+        if (v.last && k.mem.seen !== v.last.round) {
+            k.mem.seen = v.last.round;
+            v.last.picks.forEach((p, s) => { if (p && s !== k.seat) { k.mem.f = (k.mem.f || []).concat(p.amt / v.last.chests[p.chest].value).slice(-12); } });
+        }
+        const fs = k.mem.f && k.mem.f.length ? k.mem.f : [0.3, 0.45, 0.6];
+        const T = 160, sums = ch.map(() => new Float64Array(T));
+        for (let t = 0; t < T; t++) for (let o = 1; o < n; o++) {
+            const i = weigh(ch.map((c) => c.value ** 0.8));
+            sums[i][t] += ch[i].value * fs[Math.floor(k.rng() * fs.length)] * r(k, 0.85, 1.15);
+        }
+        let best = null;
+        ch.forEach((c, i) => { for (let a = 1; a <= c.value; a++) {
+            let ok = 0;
+            for (let t = 0; t < T; t++) if (sums[i][t] + a <= c.value) ok++;
+            const ev = (a * ok) / T + k.rng() * 0.3;
+            if (!best || ev > best.ev) best = { ev, move: { act: "pick", chest: i, amt: a } };
+        } });
+        return { move: best.move, wait };
+    },
     liarsdice(v, k) {
         if (v.phase !== "bid" || !v.myTurn) return null;
         const total = v.total;
