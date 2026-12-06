@@ -6,7 +6,6 @@
 const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.4, SLEEP_V = 0.02, SLEEP_W = 0.03, SLEEP_T = 0.8;
 const PLATFORM = { w: 6, h: 1 };
 const { TRAITS } = require("./pieces");
-const GLUE = 10; // how hard a sticky block holds on, in its own weights
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -31,6 +30,10 @@ function makeBody(id, pts, x, y, a, fixed, trait) {
 // blocks are placed by their shape's middle; a lopsided one's body sits at its weight, off to one side
 const putAt = (B, x, y, a) => { B.x = x + Math.cos(a) * B.lop; B.y = y + Math.sin(a) * B.lop; B.a = a; };
 const midOf = (b) => [b.x - Math.cos(b.a) * b.lop, b.y - Math.sin(b.a) * b.lop];
+// a sticky block melds with the first thing it touches: from then on it keeps the same spot and angle on it, as if
+// they were one block. weld remembers that spot in the other block's frame
+const weldTo = (g, T) => { g.wP = [0, 0, 0]; const c = Math.cos(T.a), s = Math.sin(T.a), dx = g.x - T.x, dy = g.y - T.y; g.stuck = T.id; g.weld = [dx * c + dy * s, -dx * s + dy * c, g.a - T.a]; };
+const welded = (a, b) => (a.weld && a.stuck === b.id) || (b.weld && b.stuck === a.id);
 const worldOf = (b) => { const c = Math.cos(b.a), s = Math.sin(b.a); return { v: b.v.map((p) => { const r = rot(p, c, s); return [r[0] + b.x, r[1] + b.y]; }), n: b.n.map((p) => rot(p, c, s)) }; };
 
 // the deepest-penetrating face of A against B: [separation, edge index]
@@ -84,6 +87,8 @@ function makeWorld(blocks) {
     const bodies = [makeBody("base", [[-w, -h], [w, -h], [w, 0], [-w, 0]], 0, 0, 0, true)];
     // an anchor block that has landed is as solid as the platform
     for (const b of blocks) { const B = makeBody(b.id, b.pts, 0, 0, 0, !!(TRAITS[b.trait] || {}).anchor, b.trait); putAt(B, b.x, b.y, b.a); B.asleep = !!b.asleep; B.stuck = b.stuck || null; bodies.push(B); }
+    // melded blocks stay melded, at the spot they came to rest
+    for (const g of bodies) { const T = g.stuck && bodies.find((x) => x.id === g.stuck); if (T) weldTo(g, T); else g.stuck = null; }
     return { bodies, cache: new Map() };
 }
 
@@ -95,6 +100,7 @@ function step(W) {
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
         const a = B[i], b = B[j];
         if ((a.fixed || a.asleep) && (b.fixed || b.asleep)) continue;
+        if (welded(a, b)) continue;
         const p = box[i], q = box[j];
         if (p[1] < q[0] - 0.05 || q[1] < p[0] - 0.05 || p[3] < q[2] - 0.05 || q[3] < p[2] - 0.05) continue;
         const c = collide(a, b, Ws[i], Ws[j]);
@@ -102,10 +108,10 @@ function step(W) {
         // something awake touching a sleeper wakes it
         if (a.asleep) { a.asleep = false; a.still = 0; }
         if (b.asleep) { b.asleep = false; b.still = 0; }
-        // a sticky block holds on to the first thing it touches, for good
-        if (a.glue && !a.stuck) a.stuck = b.id;
-        if (b.glue && !b.stuck) b.stuck = a.id;
-        const glued = (a.glue && a.stuck === b.id) || (b.glue && b.stuck === a.id);
+        // a sticky block melds with the first thing it touches, right away and for good
+        if (a.glue && !a.stuck) weldTo(a, b);
+        if (b.glue && !b.stuck) weldTo(b, a);
+        if (welded(a, b)) continue;
         // how firmly each block is held: two points (a face down) or two things touching it can hold it still; one corner can't
         a.touch = (a.touch || 0) + c.pts.length; b.touch = (b.touch || 0) + c.pts.length;
         for (const pt of c.pts) {
@@ -116,8 +122,7 @@ function step(W) {
             const vn = dot([b.vx - b.w * rb[1] - a.vx + a.w * ra[1], b.vy + b.w * rb[0] - a.vy - a.w * ra[0]], n), e = Math.max(a.e, b.e);
             // bouncy: a hard landing comes back up (a soft one just settles)
             const bounce = !old && vn < -1.5 ? -e * vn : 0;
-            const hold = glued ? GLUE * G * DT * Math.min(a.fixed ? Infinity : a.m, b.fixed ? Infinity : b.m) / c.pts.length : 0;
-            const C = { a, b, ra, rb, n, t, mn: 1 / kn, mt: 1 / kt, bias: Math.max((BETA / DT) * Math.max(0, pt.depth - SLOP), bounce), Pn: old ? old.Pn : 0, Pt: old ? old.Pt : 0, key, mu: FRICTION * Math.min(a.mu, b.mu), hold };
+            const C = { a, b, ra, rb, n, t, mn: 1 / kn, mt: 1 / kt, bias: Math.max((BETA / DT) * Math.max(0, pt.depth - SLOP), bounce), Pn: old ? old.Pn : 0, Pt: old ? old.Pt : 0, key, mu: FRICTION * Math.min(a.mu, b.mu) };
             cs.push(C);
             seen.set(key, C);
         }
@@ -129,13 +134,44 @@ function step(W) {
     };
     for (const C of cs) apply(C, C.n[0] * C.Pn + C.t[0] * C.Pt, C.n[1] * C.Pn + C.t[1] * C.Pt);
     const rel = (C) => { const { a, b, ra, rb } = C; return [b.vx - b.w * rb[1] - a.vx + a.w * ra[1], b.vy + b.w * rb[0] - a.vy - a.w * ra[0]]; };
-    for (let k = 0; k < ITER; k++) for (const C of cs) {
+    // welds: each melded block and what it's melded to move as one (a sleeping pair wakes together)
+    const ws = [];
+    for (const g of B) {
+        const T = g.weld && B.find((x) => x.id === g.stuck);
+        if (!T) continue;
+        if (g.asleep !== T.asleep && !T.fixed) { g.asleep = T.asleep = false; g.still = T.still = 0; }
+        if (g.asleep) continue;
+        g.touch = (g.touch || 0) + 2; T.touch = (T.touch || 0) + 2;
+        ws.push([g, T]);
+    }
+    // the pull back to the melded spot only for a real gap, like the contacts' slop, so a resting pair settles
+    const gap = (e) => (Math.abs(e) > SLOP / 4 ? (BETA / DT) * (e - Math.sign(e) * SLOP / 4) : 0);
+    const push = (g, T, r, Px, Py, L) => {
+        g.w += g.iI * L; T.w -= T.iI * L;
+        g.vx += Px * g.im; g.vy += Py * g.im;
+        T.vx -= Px * T.im; T.vy -= Py * T.im; T.w -= T.iI * cross(r, [Px, Py]);
+    };
+    const weld = (g, T) => {
+        const c = Math.cos(T.a), s = Math.sin(T.a), r = [g.x - T.x, g.y - T.y];
+        const ex = g.x - (T.x + g.weld[0] * c - g.weld[1] * s), ey = g.y - (T.y + g.weld[0] * s + g.weld[1] * c), ea = g.a - T.a - g.weld[2];
+        const L = -(g.w - T.w + gap(ea)) / (g.iI + T.iI);
+        push(g, T, r, 0, 0, L);
+        const vx = g.vx - (T.vx - T.w * r[1]) + gap(ex), vy = g.vy - (T.vy + T.w * r[0]) + gap(ey);
+        const m = g.im + T.im, k11 = m + T.iI * r[1] * r[1], k22 = m + T.iI * r[0] * r[0], k12 = -T.iI * r[0] * r[1], det = k11 * k22 - k12 * k12;
+        const Px = -(k22 * vx - k12 * vy) / det, Py = -(k11 * vy - k12 * vx) / det;
+        push(g, T, r, Px, Py, 0);
+        g.wP[0] += Px; g.wP[1] += Py; g.wP[2] += L;
+    };
+    // what each weld pushed last step, pushed again first (as the contacts do) so a weld holding weight doesn't sag
+    for (const [g, T] of ws) { g.wP = g.wP || [0, 0, 0]; push(g, T, [g.x - T.x, g.y - T.y], g.wP[0], g.wP[1], g.wP[2]); }
+    for (let k = 0; k < ITER; k++) for (const C of [...ws, ...cs]) {
+        if (Array.isArray(C)) { weld(C[0], C[1]); continue; }
         let dv = rel(C);
-        const pn = Math.max(C.Pn + C.mn * (-dot(dv, C.n) + C.bias), -C.hold), dn = pn - C.Pn;
+        const pn = Math.max(C.Pn + C.mn * (-dot(dv, C.n) + C.bias), 0), dn = pn - C.Pn;
         C.Pn = pn;
         apply(C, C.n[0] * dn, C.n[1] * dn);
         dv = rel(C);
-        const lim = C.mu * Math.max(0, C.Pn) + C.hold, pt = Math.max(-lim, Math.min(lim, C.Pt - C.mt * dot(dv, C.t))), dt = pt - C.Pt;
+        const lim = C.mu * C.Pn, pt = Math.max(-lim, Math.min(lim, C.Pt - C.mt * dot(dv, C.t))), dt = pt - C.Pt;
         C.Pt = pt;
         apply(C, C.t[0] * dt, C.t[1] * dt);
     }
