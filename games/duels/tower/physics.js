@@ -5,6 +5,8 @@
 // The game server runs every drop once and sends the recording; nothing here runs on phones or the TV.
 const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.4, SLEEP_V = 0.04, SLEEP_T = 0.4;
 const PLATFORM = { w: 6, h: 1 };
+const { TRAITS } = require("./pieces");
+const GLUE = 10; // how hard a sticky block holds on, in its own weights
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -12,16 +14,23 @@ const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
 const rot = (p, c, s) => [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
 
 // a body from its corners (counter-clockwise, any order of start), recentred on its middle. m 0: fixed in place
-function makeBody(id, pts, x, y, a, fixed) {
+function makeBody(id, pts, x, y, a, fixed, trait) {
+    const T = TRAITS[trait] || TRAITS.plain;
     let A = 0, cx = 0, cy = 0;
     for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length], c = cross(p, q); A += c; cx += (p[0] + q[0]) * c; cy += (p[1] + q[1]) * c; }
     A /= 2; cx /= 6 * A; cy /= 6 * A;
+    // lopsided: the weight sits off to one side of the middle
+    const lop = fixed ? 0 : (T.lop || 0) * (Math.max(...pts.map((p) => p[0])) - Math.min(...pts.map((p) => p[0]))) / 2;
+    cx += lop;
     const v = pts.map((p) => [p[0] - cx, p[1] - cy]);
     let I = 0;
     for (let i = 0; i < v.length; i++) { const p = v[i], q = v[(i + 1) % v.length], c = cross(p, q); I += c * (dot(p, p) + dot(p, q) + dot(q, q)); }
-    const m = fixed ? 0 : A, inertia = fixed ? 0 : (I / 12);
-    return { id, v, n: v.map((p, i) => { const q = v[(i + 1) % v.length], e = sub(q, p), l = Math.hypot(e[0], e[1]); return [e[1] / l, -e[0] / l]; }), x: x + cx, y: y + cy, a, vx: 0, vy: 0, w: 0, im: fixed ? 0 : 1 / m, iI: fixed ? 0 : 1 / inertia, fixed: !!fixed, still: 0, asleep: false, area: A };
+    const m = fixed ? 0 : A * T.rho, inertia = fixed ? 0 : (I / 12) * T.rho;
+    return { id, v, n: v.map((p, i) => { const q = v[(i + 1) % v.length], e = sub(q, p), l = Math.hypot(e[0], e[1]); return [e[1] / l, -e[0] / l]; }), x: x + cx, y: y + cy, a, vx: 0, vy: 0, w: 0, im: fixed ? 0 : 1 / m, iI: fixed ? 0 : 1 / inertia, fixed: !!fixed, still: 0, asleep: false, area: A, lop, gs: T.gs || 1, mag: !!T.mag, mu: fixed ? 1 : T.mu, e: T.e, glue: !!T.glue, air: !!T.air, m, stuck: null };
 }
+// blocks are placed by their shape's middle; a lopsided one's body sits at its weight, off to one side
+const putAt = (B, x, y, a) => { B.x = x + Math.cos(a) * B.lop; B.y = y + Math.sin(a) * B.lop; B.a = a; };
+const midOf = (b) => [b.x - Math.cos(b.a) * b.lop, b.y - Math.sin(b.a) * b.lop];
 const worldOf = (b) => { const c = Math.cos(b.a), s = Math.sin(b.a); return { v: b.v.map((p) => { const r = rot(p, c, s); return [r[0] + b.x, r[1] + b.y]; }), n: b.n.map((p) => rot(p, c, s)) }; };
 
 // the deepest-penetrating face of A against B: [separation, edge index]
@@ -73,13 +82,14 @@ function collide(a, b, Wa, Wb) {
 function makeWorld(blocks) {
     const w = PLATFORM.w / 2, h = PLATFORM.h;
     const bodies = [makeBody("base", [[-w, -h], [w, -h], [w, 0], [-w, 0]], 0, 0, 0, true)];
-    for (const b of blocks) { const B = makeBody(b.id, b.pts, 0, 0, 0, false); B.x = b.x; B.y = b.y; B.a = b.a; B.asleep = !!b.asleep; bodies.push(B); }
+    // an anchor block that has landed is as solid as the platform
+    for (const b of blocks) { const B = makeBody(b.id, b.pts, 0, 0, 0, !!(TRAITS[b.trait] || {}).anchor, b.trait); putAt(B, b.x, b.y, b.a); B.asleep = !!b.asleep; B.stuck = b.stuck || null; bodies.push(B); }
     return { bodies, cache: new Map() };
 }
 
 function step(W) {
     const B = W.bodies.filter((b) => !b.gone);
-    for (const b of B) if (!b.fixed && !b.asleep) { b.vy -= G * DT; b.vx *= 0.999; b.vy *= 0.999; b.w *= 0.995; }
+    for (const b of B) if (!b.fixed && !b.asleep) { const k = b.air ? 0.985 : 0.999; b.vy -= G * b.gs * DT; if (b.mag) b.vx -= 2.5 * Math.sign(b.x) * Math.min(1, Math.abs(b.x)) * DT; b.vx *= k; b.vy *= k; b.w *= b.air ? 0.98 : 0.995; }
     const Ws = B.map(worldOf), box = Ws.map((w) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const p of w.v) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } return [x0, x1, y0, y1]; });
     const cs = [], seen = new Map();
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
@@ -92,12 +102,20 @@ function step(W) {
         // something awake touching a sleeper wakes it
         if (a.asleep) { a.asleep = false; a.still = 0; }
         if (b.asleep) { b.asleep = false; b.still = 0; }
+        // a sticky block holds on to the first thing it touches, for good
+        if (a.glue && !a.stuck) a.stuck = b.id;
+        if (b.glue && !b.stuck) b.stuck = a.id;
+        const glued = (a.glue && a.stuck === b.id) || (b.glue && b.stuck === a.id);
         for (const pt of c.pts) {
             const key = a.id + "|" + b.id + "|" + pt.key, old = W.cache.get(key);
             const ra = sub(pt.p, [a.x, a.y]), rb = sub(pt.p, [b.x, b.y]), n = c.n, t = [-n[1], n[0]];
             const kn = a.im + b.im + a.iI * cross(ra, n) ** 2 + b.iI * cross(rb, n) ** 2;
             const kt = a.im + b.im + a.iI * cross(ra, t) ** 2 + b.iI * cross(rb, t) ** 2;
-            const C = { a, b, ra, rb, n, t, mn: 1 / kn, mt: 1 / kt, bias: (BETA / DT) * Math.max(0, pt.depth - SLOP), Pn: old ? old.Pn : 0, Pt: old ? old.Pt : 0, key };
+            const vn = dot([b.vx - b.w * rb[1] - a.vx + a.w * ra[1], b.vy + b.w * rb[0] - a.vy - a.w * ra[0]], n), e = Math.max(a.e, b.e);
+            // bouncy: a hard landing comes back up (a soft one just settles)
+            const bounce = !old && vn < -1.5 ? -e * vn : 0;
+            const hold = glued ? GLUE * G * DT * Math.min(a.fixed ? Infinity : a.m, b.fixed ? Infinity : b.m) / c.pts.length : 0;
+            const C = { a, b, ra, rb, n, t, mn: 1 / kn, mt: 1 / kt, bias: Math.max((BETA / DT) * Math.max(0, pt.depth - SLOP), bounce), Pn: old ? old.Pn : 0, Pt: old ? old.Pt : 0, key, mu: FRICTION * Math.min(a.mu, b.mu), hold };
             cs.push(C);
             seen.set(key, C);
         }
@@ -111,11 +129,11 @@ function step(W) {
     const rel = (C) => { const { a, b, ra, rb } = C; return [b.vx - b.w * rb[1] - a.vx + a.w * ra[1], b.vy + b.w * rb[0] - a.vy - a.w * ra[0]]; };
     for (let k = 0; k < ITER; k++) for (const C of cs) {
         let dv = rel(C);
-        const pn = Math.max(C.Pn + C.mn * (-dot(dv, C.n) + C.bias), 0), dn = pn - C.Pn;
+        const pn = Math.max(C.Pn + C.mn * (-dot(dv, C.n) + C.bias), -C.hold), dn = pn - C.Pn;
         C.Pn = pn;
         apply(C, C.n[0] * dn, C.n[1] * dn);
         dv = rel(C);
-        const lim = FRICTION * C.Pn, pt = Math.max(-lim, Math.min(lim, C.Pt - C.mt * dot(dv, C.t))), dt = pt - C.Pt;
+        const lim = C.mu * Math.max(0, C.Pn) + C.hold, pt = Math.max(-lim, Math.min(lim, C.Pt - C.mt * dot(dv, C.t))), dt = pt - C.Pt;
         C.Pt = pt;
         apply(C, C.t[0] * dt, C.t[1] * dt);
     }
@@ -134,7 +152,7 @@ function step(W) {
 // the top of the tower: the highest corner of anything still on it
 function height(W) {
     let top = 0;
-    for (const b of W.bodies) if (!b.fixed && !b.fell) for (const p of worldOf(b).v) top = Math.max(top, p[1]);
+    for (const b of W.bodies) if (b.id !== "base" && !b.fell) for (const p of worldOf(b).v) top = Math.max(top, p[1]);
     return top;
 }
 
@@ -145,12 +163,16 @@ function drop(blocks, piece) {
     const W = makeWorld(blocks);
     // the tower wakes for a new block, so a lopsided one can tip it
     for (const b of W.bodies) if (!b.fixed) b.asleep = false;
-    const P = makeBody(piece.id, piece.pts, 0, 0, 0, false);
-    P.x = piece.x; P.y = piece.y; P.a = piece.a;
+    const P = makeBody(piece.id, piece.pts, 0, 0, 0, false, piece.trait);
+    putAt(P, piece.x, piece.y, piece.a);
+    // spinny drops turning, drifty gets a shove outwards
+    const T = TRAITS[piece.trait] || {};
+    if (T.spin) P.w = T.spin;
+    if (T.drift) P.vx = T.drift * (piece.x < 0 ? -1 : 1);
     W.bodies.push(P);
     const frames = [], ids = W.bodies.filter((b) => !b.fixed).map((b) => b.id);
     let t = 0, next = 0;
-    const snap = () => frames.push(W.bodies.filter((b) => !b.fixed).map((b) => [b.x, b.y, b.a]));
+    const snap = () => frames.push(W.bodies.filter((b) => !b.fixed).map((b) => { const m = midOf(b); return [m[0], m[1], b.a]; }));
     while (t < MAX) {
         if (t >= next) { snap(); next += 1 / FPS; }
         step(W);
@@ -163,7 +185,7 @@ function drop(blocks, piece) {
     // keep only the blocks that moved, to keep the recording small
     const moved = ids.map((id, k) => frames.some((f) => Math.abs(f[k][0] - frames[0][k][0]) > 0.01 || Math.abs(f[k][1] - frames[0][k][1]) > 0.01 || Math.abs(f[k][2] - frames[0][k][2]) > 0.01));
     const fell = W.bodies.filter((b) => !b.fixed && b.fell).map((b) => b.id);
-    const after = W.bodies.filter((b) => !b.fixed && !b.fell).map((b) => ({ id: b.id, x: b.x, y: b.y, a: b.a, asleep: true }));
+    const after = W.bodies.filter((b) => b.id !== "base" && !b.fell).map((b) => { const m = midOf(b); return { id: b.id, x: m[0], y: m[1], a: b.a, asleep: true, stuck: b.stuck }; });
     return { after, fell, height: height(W), rec: { fps: FPS, ids: ids.filter((_, k) => moved[k]), frames: frames.map((f) => f.filter((_, k) => moved[k])) }, time: t };
 }
 
