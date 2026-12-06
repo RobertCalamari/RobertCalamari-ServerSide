@@ -1960,6 +1960,41 @@ const BOTS = {
         }
         return { move: { act: "rank", order }, wait: r(k, 4000, 15000) };
     },
+    // pitch meeting: doodles its product (a body, a couple of details), names it off its cards, and backs the pitches
+    // that look like the most work went in (hard) or whatever it fancies (easy)
+    pitch(v, k) {
+        const wait = r(k, 3000, 9000);
+        if (v.phase === "make" && !v.me.done && k.mem.made !== v.round) {
+            k.mem.made = v.round;
+            const [adj, thing] = v.me.cards;
+            const R = (a, b) => Math.round(r(k, a, b));
+            const loop = (cx, cy, rx, ry, n = 18) => Array.from({ length: n + 1 }, (_, i) => [R(-3, 3) + Math.round(cx + rx * Math.cos((i / n) * 6.283)), R(-3, 3) + Math.round(cy + ry * Math.sin((i / n) * 6.283))]).flat().map((x, i) => Math.max(0, Math.min(i % 2 ? 300 : 400, x)));
+            const line = (x0, y0, x1, y1) => [x0, y0, Math.round((x0 + x1) / 2) + R(-6, 6), Math.round((y0 + y1) / 2) + R(-6, 6), x1, y1];
+            const cx = R(170, 230), cy = R(130, 170);
+            const strokes = [
+                { c: 0, s: 1, pts: loop(cx, cy, R(70, 120), R(50, 80)) },
+                { c: R(1, 3), s: 2, pts: loop(cx + R(-30, 30), cy + R(-20, 20), R(15, 30), R(15, 30), 12) },
+                { c: 0, s: 0, pts: line(cx - 60, cy + 70, cx - 80, cy + 110) },
+                { c: 0, s: 0, pts: line(cx + 60, cy + 70, cx + 80, cy + 110) },
+                { c: R(1, 3), s: 1, pts: line(cx - 40, cy - 70, cx + 40, cy - 90) },
+            ];
+            const name = [adj + " " + thing + " " + ["3000", "Pro", "Max", "Deluxe", "Mini", "X", "Plus"][R(0, 6)], "The " + thing + "-o-matic", "i" + thing.replace(/\s/g, "")][R(0, 2)].slice(0, 32);
+            const slogan = ["Finally, a " + thing.toLowerCase() + " that's " + adj.toLowerCase() + ".", "Why settle for a normal " + thing.toLowerCase() + "?", "You didn't know you needed it. Now you can't live without it.", "As seen on TV. Probably.", "It's " + adj.toLowerCase() + ". It's a " + thing.toLowerCase() + ". It's the future."][R(0, 4)];
+            return { move: { act: "done", strokes, name, slogan }, wait: r(k, 8000, 25000) };
+        }
+        if (v.phase === "invest" && v.me.chips === null && k.mem.inv !== v.round) {
+            k.mem.inv = v.round;
+            const ok = v.pitches.map((p, i) => i).filter((i) => i !== v.me.mine);
+            const worth = (i) => (k.level === "hard" ? 1 + v.pitches[i].strokes.length * 0.4 + v.pitches[i].slogan.length / 30 : 1);
+            const chips = [];
+            for (let c = 0; c < v.chipsEach; c++) {
+                let t = ok.reduce((a, i) => a + worth(i), 0) * k.rng();
+                chips.push(ok.find((i) => (t -= worth(i)) <= 0) ?? ok[ok.length - 1]);
+            }
+            return { move: { act: "invest", chips }, wait };
+        }
+        return null;
+    },
     liarsdice(v, k) {
         if (v.phase !== "bid" || !v.myTurn) return null;
         const total = v.total;
