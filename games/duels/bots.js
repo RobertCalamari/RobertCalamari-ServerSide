@@ -886,6 +886,28 @@ function ghostBot(v, k) {
     return null;
 }
 
+// Secret Twins: pick an answer (hard leans on the first option, the obvious one a twin might also go for). To name a
+// twin, hard checks everyone against its own matches: a twin picked the same on rounds you matched, and never on
+// rounds you didn't. Easy guesses half the time.
+function twinsBot(v, k) {
+    if (v.phase === "pick" && v.me.pick === null) {
+        const kk = k.level === "hard" && k.rng() < 0.5 ? 0 : Math.floor(k.rng() * v.options.length);
+        return { move: { act: "pick", k: kk }, wait: think(k, [3000, 12000], [2000, 8000]) };
+    }
+    if (v.phase === "guess" && v.me.guess === null) {
+        const fit = (o) => v.history.reduce((t, h, i) => {
+            const mine = h.picks[k.seat], theirs = h.picks[o];
+            if (mine === null || theirs === null) return t;
+            const same = mine === theirs, hit = v.me.matches[i];
+            return t + (hit ? (same ? 2 : v.trio ? 0 : -2) : same ? -3 : 0.3);
+        }, 0);
+        const others = Array.from({ length: k.n }, (_, i) => i).filter((o) => o !== k.seat);
+        const s = k.level === "hard" || k.rng() < 0.5 ? others.slice().sort((a, b) => fit(b) - fit(a) + (k.rng() - 0.5) * 0.5)[0] : pick(k, others);
+        return { move: { act: "guess", s }, wait: think(k, [6000, 20000], [4000, 12000]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1852,6 +1874,7 @@ const BOTS = {
     silhouette: silhouetteBot,
     weather: weatherBot,
     ghost: ghostBot,
+    twins: twinsBot,
     paintgrab: paintBot,
     airhockey: hockeyBot,
     molesmash: moleBot,
