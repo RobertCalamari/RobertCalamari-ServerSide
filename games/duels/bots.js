@@ -814,6 +814,25 @@ function crowdBot(v, k) {
     return { move, wait };
 }
 
+// Odd Bot Out: write a line from the stock of human-sounding answers (hard sometimes writes like a robot on purpose,
+// to draw votes); vote for the answer that reads flattest. Easy votes more or less at random.
+function oddbotBot(v, k) {
+    const P = G("oddbot").PROMPTS.find((p) => p[0] === v.prompt);
+    if (v.phase === "write" && !v.me.answer) {
+        const robot = ["It is " + v.prompt.toLowerCase().replace(/^(a|an|the) /, ""), "I like " + v.prompt.toLowerCase().split(" ").slice(-1)[0] + "s", "Normal " + v.prompt.split(" ").slice(-1)[0]];
+        const text = k.level === "hard" && k.rng() < 0.3 ? pick(k, robot) : pick(k, P ? P[2] : ["No idea", "Ask my mom"]);
+        return { move: { act: "answer", text }, wait: think(k, [9000, 30000], [6000, 20000]) };
+    }
+    if (v.phase === "vote" && v.me.vote === null) {
+        const opts = v.list.map((t, i) => i).filter((i) => i !== v.me.mine);
+        // flat-sounding: short plain words, no jokes or punctuation, "I am"-style statements
+        const flat = (t) => (/\b(i am|is|are|things?|normal|place|food|people)\b/i.test(t) ? 2 : 0) + (/[?!',]/.test(t) ? -1.5 : 0) + (t.split(" ").length <= 4 ? 0.8 : 0);
+        const kk = k.level === "hard" ? opts.slice().sort((a, b) => flat(v.list[b]) + k.rng() * 1.5 - flat(v.list[a]) - k.rng() * 1.5)[0] : pick(k, opts);
+        return { move: { act: "vote", k: kk }, wait: think(k, [5000, 20000], [4000, 14000]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1776,6 +1795,7 @@ const BOTS = {
     lightcycles: cycleBot,
     lavafloor: lavaBot,
     crowd: crowdBot,
+    oddbot: oddbotBot,
     paintgrab: paintBot,
     airhockey: hockeyBot,
     molesmash: moleBot,
