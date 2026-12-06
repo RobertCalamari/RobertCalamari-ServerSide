@@ -449,7 +449,7 @@ const wt = (p) => (p && p.s && p.s.wt) || 0;
 const power = (p) => (p && p.s ? ["spd", "acc", "jump"].reduce((n, k) => n + Math.max(0, p.s[k] || 0), 0) : 5);
 const rot = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const KNOBS = { grip: 1, strength: 1, inertia: 1, cf: 50, k: 600, damp: 35, legK: 380, swing: 1, legMass: 0.3, headMass: 1, jolt: 0.4, hold: 1, minStep: 1.1, scuff: 0.15, kick: 8, kickStep: 3, skid: 0.15, fret: 1 };
+const KNOBS = { grip: 1, strength: 1, inertia: 3, cf: 50, k: 600, damp: 35, legK: 380, swing: 1, legMass: 0.3, headMass: 1, jolt: 0.4, hold: 1, minStep: 1.1, scuff: 0.15, kick: 8, kickStep: 3, skid: 0.15, fret: 1, lean0: 0.9, lean1: 1.4 };
 
 const legOf = (B, L, ph) => {
     const p = B.build[L.slot] || {}, id = p.id || "nag";
@@ -522,12 +522,16 @@ function step(B, dt, env) {
         if (!env.tread) {
             const lv = [(ft[0] - L.prev[0]) / dt, (ft[1] - L.prev[1]) / dt], la = rot((lv[0] - L.pv[0]) / dt, (lv[1] - L.pv[1]) / dt, B.th);
             L.pv = lv;
-            const lm = L.m * KNOBS.legMass * (B.kick || 1), r = rot(ft[0], ft[1], B.th), cl = 60 * B.M * G * lm;
-            push(r, clamp(-lm * la[0], -cl, cl), clamp(-lm * la[1], -cl, cl));
+            const lm = L.m * KNOBS.legMass, r = rot(ft[0], ft[1], B.th), cl = 60 * B.M * G * lm;
+            const Fx = clamp(-lm * la[0], -cl, cl), Fy = clamp(-lm * la[1], -cl, cl), k = (B.kick || 1) - 1;
+            push(r, Fx, Fy);
+            // a panicking creature's thrashing rocks it about without rowing it along the ground
+            tq += k * (r[0] * Fy - r[1] * Fx);
         }
         L.prev = ft;
         // a leg can only shove as hard as it is strong
-        const cap = B.M * G * (0.04 + 0.03 * L.pw) * KNOBS.strength;
+        // and only while it's more or less upright: sat on its rump or nose in the dirt, its legs can't get a shove in
+        const tl = Math.abs(wrap(B.th)), cap = B.M * G * (0.04 + 0.03 * L.pw) * KNOBS.strength * clamp((KNOBS.lean1 - tl) / (KNOBS.lean1 - KNOBS.lean0), 0.05, 1);
         // a foot on its way forward is lifting, so if it brushes the ground it slides
         const mu = (L.roll ? 0.5 : swingOf(L.a) > 0 ? 0.75 * KNOBS.scuff : 0.75) * KNOBS.grip;
         if (touch(ft, rv, mu, env.tread ? 0 : cap) > 0) feet++;
@@ -593,7 +597,7 @@ function stepBody(B, x, t, to = 0) {
 // acceleration and how its legs keep up on each kind of ground, plus its moods over time (pace: 0 stopped, 1 normal,
 // more when boosted); track: { len, segs, hurdles } in race units. Creatures are drawn at 0.62, so physics runs in drawing
 // units. Gives finish order, times, falls, and a recording every 1/15 s: [X, Y, tilt, front leg, back leg, neck, tail] each.
-const SCALE = 0.62, FPS = 15, CAP = 60, GRACE = 20;
+const SCALE = 0.62, FPS = 15, CAP = 60, GRACE = 12;
 function raceSim(builds, plan, track, { dt = 1 / 120, trace } = {}) {
     const U = 1 / SCALE, len = track.len * U;
     const segAt = (xc) => { const x = xc * SCALE; for (let i = track.segs.length - 1; i >= 0; i--) if (x >= track.segs[i].x) return track.segs[i]; return track.segs[0]; };
@@ -607,7 +611,7 @@ function raceSim(builds, plan, track, { dt = 1 / 120, trace } = {}) {
             grip: (xc) => { const s = segAt(xc).type; return s === "ice" ? (P.tf.ice > 1 ? 1 : 0.3) : s === "mud" ? 0.7 : 1; },
             drag: (xc) => { const s = segAt(xc).type; return 0.4 + (s === "water" ? 2.5 * clamp(1.2 - P.tf.water, 0, 1) : 0) + (s === "wind" ? 1.5 * clamp(1.1 - P.tf.wind, 0, 1) : 0); },
         };
-        return { B, P, env, x: 0, off, v: 0, mark: [1, -20], fret: 0, hold: [0, 0], last: g0, done: null, falls: 0, down: false, posts: track.hurdles.map((h) => ({ x: h * U, H: 14 * U, up: true, J: 0, need: 260 + 40 * i * 0, at: null })) };
+        return { B, P, env, x: 0, off, v: P.top * U * 0.5, mark: [1, -20], fret: 0, hold: [0, 0], last: g0, done: null, falls: 0, down: false, posts: track.hurdles.map((h) => ({ x: h * U, H: 14 * U, up: true, J: 0, need: 260 + 40 * i * 0, at: null })) };
     });
     const rec = [], ev = [], knocks = [];
     let t = 0, lead = -1, next = 0, said = 0;

@@ -1,0 +1,170 @@
+// Wobble Tower physics: stiff convex blocks on a small floating platform, y up, units of one small square. Blocks touch
+// along their edges (separating axes, the incident edge clipped against the reference face), and a few rounds of
+// impulses a step push them apart and hold them up with friction. Impulses carry over from step to step so a stack
+// settles instead of shivering, and a drop is over once the whole tower has been still for a moment.
+// The game server runs every drop once and sends the recording; nothing here runs on phones or the TV.
+const G = 22, DT = 1 / 120, ITER = 12, SLOP = 0.01, BETA = 0.2, FRICTION = 0.7, SLEEP_V = 0.06, SLEEP_T = 0.4;
+const PLATFORM = { w: 6, h: 1 };
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const rot = (p, c, s) => [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+
+// a body from its corners (counter-clockwise, any order of start), recentred on its middle. m 0: fixed in place
+function makeBody(id, pts, x, y, a, fixed) {
+    let A = 0, cx = 0, cy = 0;
+    for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length], c = cross(p, q); A += c; cx += (p[0] + q[0]) * c; cy += (p[1] + q[1]) * c; }
+    A /= 2; cx /= 6 * A; cy /= 6 * A;
+    const v = pts.map((p) => [p[0] - cx, p[1] - cy]);
+    let I = 0;
+    for (let i = 0; i < v.length; i++) { const p = v[i], q = v[(i + 1) % v.length], c = cross(p, q); I += c * (dot(p, p) + dot(p, q) + dot(q, q)); }
+    const m = fixed ? 0 : A, inertia = fixed ? 0 : (I / 12);
+    return { id, v, n: v.map((p, i) => { const q = v[(i + 1) % v.length], e = sub(q, p), l = Math.hypot(e[0], e[1]); return [e[1] / l, -e[0] / l]; }), x: x + cx, y: y + cy, a, vx: 0, vy: 0, w: 0, im: fixed ? 0 : 1 / m, iI: fixed ? 0 : 1 / inertia, fixed: !!fixed, still: 0, asleep: false, area: A };
+}
+const worldOf = (b) => { const c = Math.cos(b.a), s = Math.sin(b.a); return { v: b.v.map((p) => { const r = rot(p, c, s); return [r[0] + b.x, r[1] + b.y]; }), n: b.n.map((p) => rot(p, c, s)) }; };
+
+// the deepest-penetrating face of A against B: [separation, edge index]
+function maxSep(A, B) {
+    let best = -Infinity, bi = 0;
+    for (let i = 0; i < A.n.length; i++) {
+        const n = A.n[i], p = A.v[i];
+        let s = Infinity;
+        for (const q of B.v) s = Math.min(s, dot(n, sub(q, p)));
+        if (s > best) { best = s; bi = i; }
+    }
+    return [best, bi];
+}
+
+// contacts between two touching blocks: up to two points, normal from a to b
+function collide(a, b, Wa, Wb) {
+    const [sa, ea] = maxSep(Wa, Wb);
+    if (sa > 0) return null;
+    const [sb, eb] = maxSep(Wb, Wa);
+    if (sb > 0) return null;
+    let R = Wa, I = Wb, e = ea, flip = false;
+    if (sb > sa + 0.005) { R = Wb; I = Wa; e = eb; flip = true; }
+    const n = R.n[e], v1 = R.v[e], v2 = R.v[(e + 1) % R.v.length];
+    // the incident edge: the one on the other block facing most against the reference face
+    let ie = 0, lo = Infinity;
+    for (let i = 0; i < I.n.length; i++) { const d = dot(I.n[i], n); if (d < lo) { lo = d; ie = i; } }
+    let pts = [I.v[ie], I.v[(ie + 1) % I.v.length]];
+    const t = sub(v2, v1), len = Math.hypot(t[0], t[1]), tn = [t[0] / len, t[1] / len];
+    const clip = (ps, nn, off) => {
+        const out = [], d0 = dot(nn, ps[0]) - off, d1 = dot(nn, ps[1]) - off;
+        if (d0 <= 0) out.push(ps[0]);
+        if (d1 <= 0) out.push(ps[1]);
+        if (d0 * d1 < 0) { const k = d0 / (d0 - d1); out.push([ps[0][0] + (ps[1][0] - ps[0][0]) * k, ps[0][1] + (ps[1][1] - ps[0][1]) * k]); }
+        return out;
+    };
+    pts = clip(pts, [-tn[0], -tn[1]], -dot(tn, v1));
+    if (pts.length < 2) return null;
+    pts = clip(pts, tn, dot(tn, v2));
+    if (pts.length < 2) return null;
+    const out = [];
+    pts.forEach((p, k) => {
+        const sep = dot(n, sub(p, v1));
+        if (sep <= 0.02) out.push({ p, depth: -sep, key: (flip ? "f" : "") + e + ":" + ie + ":" + k });
+    });
+    return out.length ? { n: flip ? [-n[0], -n[1]] : n, pts: out } : null;
+}
+
+// a world: the platform and every block. shapes: { id, pts, x, y, a }
+function makeWorld(blocks) {
+    const w = PLATFORM.w / 2, h = PLATFORM.h;
+    const bodies = [makeBody("base", [[-w, -h], [w, -h], [w, 0], [-w, 0]], 0, 0, 0, true)];
+    for (const b of blocks) { const B = makeBody(b.id, b.pts, 0, 0, 0, false); B.x = b.x; B.y = b.y; B.a = b.a; B.asleep = !!b.asleep; bodies.push(B); }
+    return { bodies, cache: new Map() };
+}
+
+function step(W) {
+    const B = W.bodies.filter((b) => !b.gone);
+    for (const b of B) if (!b.fixed && !b.asleep) { b.vy -= G * DT; b.vx *= 0.999; b.vy *= 0.999; b.w *= 0.995; }
+    const Ws = B.map(worldOf), box = Ws.map((w) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const p of w.v) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } return [x0, x1, y0, y1]; });
+    const cs = [], seen = new Map();
+    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
+        const a = B[i], b = B[j];
+        if ((a.fixed || a.asleep) && (b.fixed || b.asleep)) continue;
+        const p = box[i], q = box[j];
+        if (p[1] < q[0] - 0.05 || q[1] < p[0] - 0.05 || p[3] < q[2] - 0.05 || q[3] < p[2] - 0.05) continue;
+        const c = collide(a, b, Ws[i], Ws[j]);
+        if (!c) continue;
+        // something awake touching a sleeper wakes it
+        if (a.asleep) { a.asleep = false; a.still = 0; }
+        if (b.asleep) { b.asleep = false; b.still = 0; }
+        for (const pt of c.pts) {
+            const key = a.id + "|" + b.id + "|" + pt.key, old = W.cache.get(key);
+            const ra = sub(pt.p, [a.x, a.y]), rb = sub(pt.p, [b.x, b.y]), n = c.n, t = [-n[1], n[0]];
+            const kn = a.im + b.im + a.iI * cross(ra, n) ** 2 + b.iI * cross(rb, n) ** 2;
+            const kt = a.im + b.im + a.iI * cross(ra, t) ** 2 + b.iI * cross(rb, t) ** 2;
+            const C = { a, b, ra, rb, n, t, mn: 1 / kn, mt: 1 / kt, bias: (BETA / DT) * Math.max(0, pt.depth - SLOP), Pn: old ? old.Pn : 0, Pt: old ? old.Pt : 0, key };
+            cs.push(C);
+            seen.set(key, C);
+        }
+    }
+    const apply = (C, Px, Py) => {
+        const { a, b, ra, rb } = C;
+        a.vx -= Px * a.im; a.vy -= Py * a.im; a.w -= a.iI * cross(ra, [Px, Py]);
+        b.vx += Px * b.im; b.vy += Py * b.im; b.w += b.iI * cross(rb, [Px, Py]);
+    };
+    for (const C of cs) apply(C, C.n[0] * C.Pn + C.t[0] * C.Pt, C.n[1] * C.Pn + C.t[1] * C.Pt);
+    const rel = (C) => { const { a, b, ra, rb } = C; return [b.vx - b.w * rb[1] - a.vx + a.w * ra[1], b.vy + b.w * rb[0] - a.vy - a.w * ra[0]]; };
+    for (let k = 0; k < ITER; k++) for (const C of cs) {
+        let dv = rel(C);
+        const pn = Math.max(C.Pn + C.mn * (-dot(dv, C.n) + C.bias), 0), dn = pn - C.Pn;
+        C.Pn = pn;
+        apply(C, C.n[0] * dn, C.n[1] * dn);
+        dv = rel(C);
+        const lim = FRICTION * C.Pn, pt = Math.max(-lim, Math.min(lim, C.Pt - C.mt * dot(dv, C.t))), dt = pt - C.Pt;
+        C.Pt = pt;
+        apply(C, C.t[0] * dt, C.t[1] * dt);
+    }
+    W.cache = seen;
+    for (const b of B) {
+        if (b.fixed || b.asleep) continue;
+        b.x += b.vx * DT; b.y += b.vy * DT; b.a += b.w * DT;
+        const calm = Math.hypot(b.vx, b.vy) < SLEEP_V && Math.abs(b.w) < SLEEP_V * 2;
+        b.still = calm ? b.still + DT : 0;
+        // off the platform and dropping: gone for good
+        if (b.y < -PLATFORM.h - 2) b.fell = true;
+        if (b.y < -14) b.gone = true;
+    }
+}
+
+// the top of the tower: the highest corner of anything still on it
+function height(W) {
+    let top = 0;
+    for (const b of W.bodies) if (!b.fixed && !b.fell) for (const p of worldOf(b).v) top = Math.max(top, p[1]);
+    return top;
+}
+
+// drop one block and run until everything is still (or MAX seconds). Gives the blocks after, which fell, the recording
+// (FPS frames of [x, y, angle] for each block that moved) and the new height
+const FPS = 30, MAX = 9;
+function drop(blocks, piece) {
+    const W = makeWorld(blocks);
+    // the tower wakes for a new block, so a lopsided one can tip it
+    for (const b of W.bodies) if (!b.fixed) b.asleep = false;
+    const P = makeBody(piece.id, piece.pts, 0, 0, 0, false);
+    P.x = piece.x; P.y = piece.y; P.a = piece.a;
+    W.bodies.push(P);
+    const frames = [], ids = W.bodies.filter((b) => !b.fixed).map((b) => b.id);
+    let t = 0, next = 0;
+    const snap = () => frames.push(W.bodies.filter((b) => !b.fixed).map((b) => [b.x, b.y, b.a]));
+    while (t < MAX) {
+        if (t >= next) { snap(); next += 1 / FPS; }
+        step(W);
+        t += DT;
+        // done once everything left on the tower has been still a moment (the whole tower sleeps together, so nothing
+        // is ever left hanging in the air when what held it up moves away)
+        if (t > 0.5 && W.bodies.every((b) => b.fixed || b.fell || b.still > SLEEP_T)) break;
+    }
+    snap();
+    // keep only the blocks that moved, to keep the recording small
+    const moved = ids.map((id, k) => frames.some((f) => Math.abs(f[k][0] - frames[0][k][0]) > 0.01 || Math.abs(f[k][1] - frames[0][k][1]) > 0.01 || Math.abs(f[k][2] - frames[0][k][2]) > 0.01));
+    const fell = W.bodies.filter((b) => !b.fixed && b.fell).map((b) => b.id);
+    const after = W.bodies.filter((b) => !b.fixed && !b.fell).map((b) => ({ id: b.id, x: b.x, y: b.y, a: b.a, asleep: true }));
+    return { after, fell, height: height(W), rec: { fps: FPS, ids: ids.filter((_, k) => moved[k]), frames: frames.map((f) => f.filter((_, k) => moved[k])) }, time: t };
+}
+
+module.exports = { drop, makeWorld, step, height, worldOf, PLATFORM, FPS };

@@ -1865,6 +1865,30 @@ const BOTS = {
         if (v.phase !== "stable" || v.me.ready) return null;
         return { move: require("./derby/brain").choose(v, k), wait: think(k, [1500, 4000], [900, 2500]) };
     },
+    // Wobble Tower: easy drops a block somewhere over the top, hard tries every block, both ways round, along the top,
+    // runs the physics on each and drops the one that stays put and leaves the flattest top
+    wobble(v, k) {
+        if (v.phase !== "aim" || !v.me.turn || k.mem.no === v.deadline) return null;
+        k.mem.no = v.deadline;
+        const PH = require("./tower/physics");
+        const top = v.blocks.filter((b) => b.y > v.height - 1.6);
+        const mid = top.length ? top.reduce((a, b) => a + b.x, 0) / top.length : 0;
+        const wait = think(k, [1500, 3500], [1200, 2600]);
+        if (k.level !== "hard") return { move: { act: "drop", pick: Math.floor(k.rng() * v.offers.length), x: Math.round((mid + (k.rng() - 0.5) * 1.6) * 100) / 100, rot: k.rng() < 0.2 ? 1 : 0 }, wait };
+        const blocks = v.blocks.map((b) => ({ id: b.id, pts: v.shapes[b.kind].pts, x: b.x, y: b.y, a: b.a }));
+        let best = null;
+        v.offers.forEach((o, pick) => [0, 1].forEach((rot) => [-1, -0.5, 0, 0.5, 1].forEach((dx) => {
+            const a = (rot * Math.PI) / 2, pts = v.shapes[o.kind].pts, c = Math.cos(a), s = Math.sin(a);
+            const lo = Math.min(...pts.map((p) => p[0] * s + p[1] * c));
+            const x = mid + dx * 0.6;
+            const out = PH.drop(blocks, { id: "try", pts, x, y: v.height + 1.6 - lo, a });
+            const me = out.after.find((b) => b.id === "try");
+            const tilt = me ? Math.abs(Math.sin(2 * me.a)) : 9;
+            const score = (out.fell.length ? -100 : 0) - tilt * 3 - Math.abs(x) * 0.3 - out.height * 0.15 + k.rng() * 0.2;
+            if (!best || score > best.score) best = { score, move: { act: "drop", pick, x: Math.round(x * 100) / 100, rot } };
+        })));
+        return { move: best.move, wait };
+    },
     hushbid(v, k) {
         if (v.phase !== "bid" || v.me.bid !== null || k.mem.lot === v.lot) return null;
         k.mem.lot = v.lot;
