@@ -449,7 +449,7 @@ const wt = (p) => (p && p.s && p.s.wt) || 0;
 const power = (p) => (p && p.s ? ["spd", "acc", "jump"].reduce((n, k) => n + Math.max(0, p.s[k] || 0), 0) : 5);
 const rot = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const KNOBS = { grip: 1, strength: 1, inertia: 3, cf: 50, k: 600, damp: 35, legK: 380, swing: 1, legMass: 0.3, headMass: 1, jolt: 0.4, hold: 1, minStep: 1.1, scuff: 0.15, kick: 8, kickStep: 3, skid: 0.15, fret: 1, lean0: 0.9, lean1: 1.4, bal: 1, balK: 18, balD: 6, balCap: 30, balAir: 0.5, drive: 8 };
+const KNOBS = { grip: 1, strength: 1, inertia: 3, cf: 50, k: 600, damp: 35, legK: 380, swing: 1, legMass: 0.3, headMass: 1, jolt: 0.4, hold: 1, minStep: 1.1, scuff: 0.15, kick: 8, kickStep: 3, skid: 0.15, fret: 1, lean0: 0.9, lean1: 1.4, bal: 1.5, balK: 18, balD: 6, balCap: 30, balAir: 0.5, drive: 8, balIce: 1 };
 
 const legOf = (B, L, ph) => {
     const p = B.build[L.slot] || {}, id = p.id || "nag";
@@ -540,7 +540,7 @@ function step(B, dt, env) {
     // balance: like any animal it keeps itself level with the ground under it, hardest with a foot down. A big enough knock
     // still tips it over, and on its side or back it heaves itself the right way up
     if (KNOBS.bal) {
-        const sl = env.ground ? (env.ground(B.X + 6) - env.ground(B.X - 6)) / 12 : 0, err = wrap(B.th + Math.atan(sl)), on = feet ? Math.min(1, env.grip(B.X)) : KNOBS.balAir, cap = KNOBS.bal * B.M * G * KNOBS.balCap * on;
+        const sl = env.ground ? (env.ground(B.X + 6) - env.ground(B.X - 6)) / 12 : 0, err = wrap(B.th + Math.atan(sl)), on = feet ? Math.min(1, env.grip(B.X)) ** KNOBS.balIce : KNOBS.balAir, cap = KNOBS.bal * B.M * G * KNOBS.balCap * on;
         tq += clamp(-KNOBS.bal * B.I * (KNOBS.balK * err + KNOBS.balD * B.om) * on, -cap, cap);
     }
     // head and tail: weights on springy joints, swung by the body's lurches, pulling back on it; they hit the ground too

@@ -40,6 +40,7 @@ for (let g = 0; g < races; g++) {
             const a = sim.rec[k - 1][i], b = sim.rec[k][i];
             let d = Math.abs(b[2] - a[2]); if (d > 180) d = 360 - d;
             if (d > 25) st.jerks++;
+            if (Math.abs(b[2]) > 30 && Math.abs(b[2]) <= 70) st.lean = (st.lean || 0) + 1;
             if (Math.abs(b[2]) > 70) { st.down++; st.slide += Math.max(0, b[0] - a[0]) * RG.SCALE; }
             st.frames++;
         }
@@ -48,6 +49,6 @@ for (let g = 0; g < races; g++) {
 }
 const per = (x) => (x / races).toFixed(2);
 console.log(races + " races: length " + (st.secs / races).toFixed(1) + " s, finished " + Math.round((100 * st.done) / st.runners) + "%");
-console.log("falls " + per(st.falls) + " a race, for no reason " + per(st.plain) + ", jerks " + per(st.jerks) + ", time lying down " + ((100 * st.down) / st.frames).toFixed(1) + "%, slide while down " + per(st.slide) + " units");
+console.log("falls " + per(st.falls) + " a race, for no reason " + per(st.plain) + ", jerks " + per(st.jerks) + ", time lying down " + ((100 * st.down) / st.frames).toFixed(1) + "%, leaning 30-70° " + ((100 * (st.lean || 0)) / st.frames).toFixed(1) + "%, slide while down " + per(st.slide) + " units");
 const worst = Object.entries(st.byLeg).sort((a, b) => b[1] - a[1]).slice(0, 6);
 if (worst.length) console.log("no-reason falls by legs: " + worst.map(([k, v]) => k + " " + v).join(", "));
