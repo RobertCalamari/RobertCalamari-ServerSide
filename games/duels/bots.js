@@ -1861,6 +1861,10 @@ const BOTS = {
         opts.sort((a, b) => b.v - a.v);
         return { move: opts[0].move, wait };
     },
+    derby(v, k) {
+        if (v.phase !== "stable" || v.me.ready) return null;
+        return { move: require("./derby/brain").choose(v, k), wait: think(k, [1500, 4000], [900, 2500]) };
+    },
     hushbid(v, k) {
         if (v.phase !== "bid" || v.me.bid !== null || k.mem.lot === v.lot) return null;
         k.mem.lot = v.lot;
