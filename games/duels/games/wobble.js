@@ -1,6 +1,6 @@
 // Wobble Tower: everyone builds one tower together, one block at a time. On your turn you get three blocks to choose
 // from; pick one, turn it, slide it where you want and drop it. The tower is real physics: if your block, or anything
-// it knocks off, falls off the platform, you lose a life (one a turn however much falls). Out of lives, you're out;
+// it knocks off, falls off the platform, you lose a life for every block that fell. Out of lives, you're out;
 // the last one standing wins. Playing alone, build as high as you can before your lives run out.
 // Party mode: the three blocks are worth 1, 2 and 3 points, harder ones (tippy shapes, icy, bouncy, heavy, feather) worth
 // more and sticky ones easier. Everyone drops once a round; a drop scores its points if nothing falls. Most points wins.
@@ -62,7 +62,7 @@ function dropBlock(state, seat, p, ctx) {
     const before = state.blocks.map((b) => ({ ...b }));
     state.blocks = out.after.map((b) => ({ id: b.id, kind: kinds[b.id].kind, trait: kinds[b.id].trait, color: kinds[b.id].color, by: kinds[b.id].by, stuck: b.stuck || undefined, x: round(b.x), y: round(b.y), a: round(b.a) }));
     const party = state.mode === "party";
-    const lost = !party && out.fell.length ? 1 : 0;
+    const lost = party ? 0 : Math.min(state.lives[seat], out.fell.length);
     const got = party && !out.fell.length ? o.pts : 0;
     state.lives[seat] -= lost;
     state.score[seat] += got;
@@ -113,8 +113,8 @@ module.exports = {
     quick: true,
     players: [1, 8],
     options: {
-        mode: { label: "Mode", values: ["classic", "party"], def: "classic", names: { classic: "Classic", party: "Party" }, icon: "🧱", say: { classic: "Lose a life when anything falls. Last one standing wins", party: "Harder blocks score more. Most points after the last round wins" } },
-        lives: { label: "Lives", values: [3, 5, 7], def: LIVES, icon: "❤️", say: "Classic: lose one each turn anything falls off" },
+        mode: { label: "Mode", values: ["classic", "party"], def: "classic", names: { classic: "Classic", party: "Party" }, icon: "🧱", say: { classic: "Lose a life for every block that falls. Last one standing wins", party: "Harder blocks score more. Most points after the last round wins" } },
+        lives: { label: "Lives", values: [3, 5, 7], def: LIVES, icon: "❤️", say: "Classic: lose one for every block that falls off" },
         rounds: { label: "Rounds", values: [3, 5, 8], def: ROUNDS, icon: "🔁", say: "Party: everyone drops once a round" },
     },
     init({ rng, ctx, options = {}, players = 2 }) {
