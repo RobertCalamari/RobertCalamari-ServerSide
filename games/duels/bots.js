@@ -833,6 +833,20 @@ function oddbotBot(v, k) {
     return null;
 }
 
+// Silhouette: bots can't see the TV, so they go off the letter hints on the phone: once the letter count shows they
+// guess pictures whose name fits it, and the first letter narrows it further. Hard guesses sooner and more often.
+function silhouetteBot(v, k) {
+    if (v.phase !== "show" || v.me.got || !v.hint || k.now() < v.startAt) return null;
+    const G1 = G("silhouette");
+    const shape = (ans) => ans.split(" ").map((w) => w.length).join(",");
+    const want = v.hint.split("   ").map((w) => w.split(" ").length).join(",");
+    const first = /[A-Z]/.test(v.hint) ? v.hint.match(/[A-Z]/)[0].toLowerCase() : null;
+    const tried = new Set(v.me.tries.map((t) => t.toLowerCase()));
+    const fits = G1.PICS.map((p) => p[1]).filter((a) => shape(a) === want && (!first || a[0] === first) && !tried.has(a));
+    if (!fits.length) return null;
+    return { move: { act: "guess", text: pick(k, fits) }, wait: think(k, [2500, 6000], [1200, 3000]) };
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1796,6 +1810,7 @@ const BOTS = {
     lavafloor: lavaBot,
     crowd: crowdBot,
     oddbot: oddbotBot,
+    silhouette: silhouetteBot,
     paintgrab: paintBot,
     airhockey: hockeyBot,
     molesmash: moleBot,
