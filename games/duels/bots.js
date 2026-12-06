@@ -1814,6 +1814,53 @@ const BOTS = {
         const good = k.rng() < (k.level === "hard" ? 0.95 : 0.82);
         return { move: { i: v.me.pos, pick: good ? right : pick(k, [0, 1, 2, 3].filter((c) => c !== right)) }, wait: think(k, [800, 1300], [480, 760]) };
     },
+    // Mixology: serve what it can, spike when the next player is close, then draft toward the best order (hard also denies)
+    mixology(v, k) {
+        if (v.phase !== "turn" || v.turn !== k.seat) return null;
+        const me = k.seat, n = v.hands.length, next = (me + 1) % n;
+        const wait = think(k, [1200, 2600], [900, 1800]);
+        const missing = (hand, need) => {
+            const cnt = {};
+            hand.forEach((c) => (cnt[c.k] = (cnt[c.k] || 0) + 1));
+            const short = Object.entries(need).reduce((a, [kind, x]) => a + Math.max(0, x - (cnt[kind] || 0)), 0);
+            return Math.max(0, short - (cnt.ice || 0));
+        };
+        // how good a hand is: the best order it's closest to, weighted by points
+        const worth = (hand) => Math.max(0, ...v.orders.map((o) => o.points / (1 + missing(hand, o.need)) ** 1.6));
+        const gain = (hand, cards) => worth(hand.concat(cards)) - worth(hand);
+        const mine = v.hands[me], theirs = v.hands[next];
+        const lose = (hand, c) => hand.filter((x) => x !== c);
+        if (v.pending === "give" || v.pending === "discard") {
+            const score = (c) => (v.pending === "give" ? gain(theirs, [c]) * (k.level === "hard" ? 1.5 : 0.3) : 0) + worth(mine) - worth(lose(mine, c)) + (c.k === "hot" || c.k === "ice" ? 2 : 0);
+            const c = mine.slice().sort((a, b) => score(a) - score(b))[0];
+            return { move: { act: v.pending, card: c.id }, wait };
+        }
+        if (!v.drafted) {
+            const ready = v.orders.filter((o, i) => v.can[i]).sort((a, b) => b.points - a.points)[0];
+            if (ready) return { move: { act: "serve", order: ready.id }, wait };
+            const hot = mine.some((c) => c.k === "hot");
+            if (hot && theirs.length) {
+                const close = v.orders.some((o) => missing(theirs, o.need) <= 1);
+                if (close || (k.level !== "hard" && k.rng() < 0.4)) {
+                    const c = theirs.slice().sort((a, b) => (worth(theirs) - worth(lose(theirs, b))) - (worth(theirs) - worth(lose(theirs, a))))[0];
+                    return { move: { act: "spike", to: next, card: c.id }, wait };
+                }
+            }
+        }
+        if (!v.bar.length) return { move: { act: "pass" }, wait };
+        const opts = v.bar.map((c) => ({ move: { act: "take", card: c.id }, cards: [c] }));
+        [...new Set(v.bar.map((c) => c.k))].forEach((kind) => {
+            const cards = v.bar.filter((c) => c.k === kind);
+            if (cards.length >= 2 && kind !== "ice" && kind !== "hot") opts.push({ move: { act: "sweep", kind }, cards, sweep: true });
+        });
+        opts.forEach((o) => {
+            o.v = gain(mine, o.cards) + o.cards.filter((c) => c.k === "ice").length * 0.8 + o.cards.filter((c) => c.k === "hot").length * 0.6 - (o.sweep ? 0.5 : 0);
+            if (k.level === "hard") o.v += gain(theirs, o.cards) * 0.6;
+            else o.v += k.rng() * 1.5;
+        });
+        opts.sort((a, b) => b.v - a.v);
+        return { move: opts[0].move, wait };
+    },
     hushbid(v, k) {
         if (v.phase !== "bid" || v.me.bid !== null || k.mem.lot === v.lot) return null;
         k.mem.lot = v.lot;
