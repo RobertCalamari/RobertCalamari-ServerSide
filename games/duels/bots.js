@@ -908,6 +908,46 @@ function twinsBot(v, k) {
     return null;
 }
 
+// Tilt Relay: every bot works out the same plan (nearest star a few cells away, else the goal), steers the marble
+// toward the next cell on the way, and holds its own direction(s) when that's the way the marble needs pushing.
+// Easy bots take a moment to notice a swap and steer looser.
+function tiltBot(v, k) {
+    if (v.phase !== "play" || !v.me || v.fallen) return null;
+    const m = k.mem, hard = k.level === "hard";
+    const T = G("tilt");
+    if (m.swaps !== v.swaps) { m.swaps = v.swaps; m.seen = k.now() + think(k, [900, 1800], [250, 500]); }
+    if (k.now() < m.seen) return null;
+    const w = v.w, [bx, by] = v.ball;
+    const at = Math.floor(by) * w + Math.floor(bx);
+    const cellOf = (p) => Math.floor(p[1]) * w + Math.floor(p[0]);
+    let path = T.route(v.cell, w, v.h, at, v.goal);
+    for (const s of v.stars) { const r = T.route(v.cell, w, v.h, at, cellOf(s)); if (r.length <= 4 && r.length < path.length) path = r; }
+    const ctr = (c) => [c % w + 0.5, Math.floor(c / w) + 0.5];
+    let aim = ctr(path[Math.min(1, path.length - 1)]);
+    // not lined up with the way to the next cell yet: get back to the middle of this one first
+    if (path.length > 1) {
+        const here = ctr(at), horiz = Math.abs(aim[0] - here[0]) > 0.5;
+        const off = horiz ? Math.abs(by - here[1]) : Math.abs(bx - here[0]);
+        if (off > 0.14) aim = horiz ? [bx + (aim[0] - bx) * 0.2, here[1]] : [here[0], by + (aim[1] - by) * 0.2];
+    }
+    // straight run ahead: allowed to go faster
+    const straight = path.length > 2 && ((path[2] - path[1]) === (path[1] - path[0]));
+    const spd = (straight ? 2.6 : 1.5) * (hard ? 1 : 0.8);
+    const dx = aim[0] - bx, dy = aim[1] - by, d = Math.hypot(dx, dy) || 1;
+    const want = [dx / d * Math.min(spd, d * 4), dy / d * Math.min(spd, d * 4)];
+    // velocity from the last look
+    const vel = m.last ? [(bx - m.last[0]) / Math.max(0.05, (k.now() - m.last[2]) / 1000), (by - m.last[1]) / Math.max(0.05, (k.now() - m.last[2]) / 1000)] : [0, 0];
+    m.last = [bx, by, k.now()];
+    const a = [want[0] - vel[0], want[1] - vel[1]];
+    const gate = hard ? 0.25 : 0.45;
+    const noise = hard ? 0 : (k.rng() - 0.5) * 0.4;
+    for (const dir of v.me.hold) {
+        const on = a[0] * T.VEC[dir][0] + a[1] * T.VEC[dir][1] + noise > gate;
+        if (on !== v.me.press.includes(dir)) return { move: { d: dir, on }, wait: think(k, [160, 260], [70, 110]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1870,6 +1910,7 @@ const BOTS = {
     lightcycles: cycleBot,
     lavafloor: lavaBot,
     crowd: crowdBot,
+    tilt: tiltBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
