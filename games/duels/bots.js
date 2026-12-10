@@ -1130,6 +1130,31 @@ function monsterBot(v, k) {
     return null;
 }
 
+// Blueprint: builders "listen" (they read the target, standing in for the architect talking) and paint it in
+// a few batches with some mistakes; the saboteur paints their own version; votes are guesses
+function blueprintBot(v, k) {
+    const r = k.rng || Math.random, me = v.me, hard = k.level !== "easy", st = k.state;
+    if (v.phase === "build" && !me.architect && !v.done[me.seat]) {
+        if (k.mem.round !== v.round) { k.mem.round = v.round; k.mem.step = 0; }
+        const z = v.size, tgt = me.sab ? (v.twist.id === "mirror" ? me.bp.map((_, i) => me.bp[Math.floor(i / z) * z + (z - 1 - (i % z))]) : me.bp) : st.target;
+        if (k.mem.step >= 3) return { move: { act: "done" }, wait: 1500 + r() * 4000 };
+        const miss = hard ? 0.12 : 0.35, cells = [];
+        tgt.forEach((c, i) => {
+            if (i % 3 !== k.mem.step) return;
+            let want = r() < miss ? (r() < 0.5 ? -1 : Math.floor(r() * 6)) : c;
+            if (want >= 0 && !me.hues.includes(want)) return;
+            if (me.grid[i] !== want && (want >= 0 || v.mode !== "team")) cells.push([i, want]);
+        });
+        k.mem.step++;
+        return { move: { act: "paint", cells }, wait: 6000 + r() * (hard ? 9000 : 18000) };
+    }
+    if (v.phase === "vote" && me.vote === null) {
+        const opts = [-1].concat(v.builds.map((b, s) => (b && s !== me.seat ? s : null)).filter((s) => s !== null));
+        return { move: { act: "vote", s: opts[Math.floor(r() * opts.length)] }, wait: 3000 + r() * 8000 };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -2095,7 +2120,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
-    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot,
+    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot, blueprint: blueprintBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
