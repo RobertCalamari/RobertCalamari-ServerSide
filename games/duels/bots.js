@@ -1070,13 +1070,14 @@ function trafficBot(v, k) {
 function hideoutBot(v, k) {
     const hard = k.level === "hard", me = v.me;
     if (v.phase === "draw" && !me.searcher && !v.drawn[k.seat]) {
+        if (!me.prompt) return { move: { act: "pick", t: me.choices[Math.floor(k.rng() * me.choices.length)] }, wait: think(k, [2000, 6000], [1500, 4000]) };
         const n = v.theme.colors.length, c1 = Math.floor(k.rng() * (n - 2)), pts = [];
         for (let a = 0; a <= 12; a++) pts.push(Math.round(50 + 30 * Math.cos(a / 2)), Math.round(50 + 26 * Math.sin(a / 2)));
         const strokes = [{ c: c1, w: 3, p: pts }, { c: n - 1, w: 2, p: [35, 45, 45, 45] }, { c: n - 1, w: 2, p: [55, 45, 65, 45] }, { c: (c1 + 3) % n, w: 2, p: [40, 62, 50, 68, 60, 62] }];
         return { move: { act: "done", s: strokes }, wait: think(k, [20000, 60000], [15000, 40000]) };
     }
     if (v.phase === "hide" && !me.searcher && me.place && !v.placed[k.seat]) {
-        const spot = hard ? v.items[Math.floor(k.rng() * v.items.length)] : { x: 60 + k.rng() * (v.W - 120), y: 60 + k.rng() * (v.H - 120) };
+        const spot = { x: 60 + k.rng() * (v.W - 120), y: 60 + k.rng() * (v.H - 120) };
         const size = v.theme.size * (v.MIN + k.rng() * (hard ? 0.3 : 0.9));
         return { moves: [{ act: "place", x: spot.x, y: spot.y, r: Math.round(k.rng() * 60 - 30), s: size }, { act: "done" }].slice(0, k.mem.placed ? 2 : 1), wait: think(k, [4000, 15000], [3000, 10000]), ...(k.mem.placed = true, {}) };
     }
@@ -1092,6 +1093,40 @@ function hideoutBot(v, k) {
         return { moves: v.pieces.map((p, j) => (me.votes[j] === undefined ? { act: "vote", b: j, ok: k.rng() < (hard ? 0.9 : 0.75) } : null)).filter(Boolean), wait: think(k, [3000, 9000], [2000, 6000]) };
     }
     if (v.phase !== "hide") k.mem.placed = false;
+    return null;
+}
+
+// Monster Mash: doodle each part, build a monster from the hand (one of each kind in its spot), vote for a random other
+const MM_SPOT = { head: [200, 85, 1.4], torso: [200, 200, 1.7], "left arm": [95, 190, 1.3], "right arm": [305, 190, 1.3], "left leg": [155, 320, 1.4], "right leg": [245, 320, 1.4], accessory: [285, 55, 1] };
+const MM_NAMES = ["Gloopy", "Sir Stompsalot", "Mrs. Munch", "Big Steve", "Wobbles", "The Sockmonster", "Lord Fangs", "Tiny Terror", "Bonkers", "Grumbleguts"];
+function monsterBot(v, k) {
+    const r = k.rng || Math.random, me = v.me, hard = k.level !== "easy";
+    if (v.phase === "draw") {
+        if (me.part >= v.kinds.length) return null;
+        const pts = [], cx = 30 + r() * 40, cy = 30 + r() * 40, rad = 14 + r() * 16;
+        for (let a = 0; a <= 12; a++) pts.push(Math.round(cx + Math.cos(a / 2) * rad), Math.round(cy + Math.sin(a / 2) * rad * 1.3));
+        const s = [{ c: Math.floor(r() * v.colors.length), w: 3, p: pts.map((x) => Math.max(0, Math.min(100, x))) }, { c: 0, w: 1, p: [Math.round(cx - 6), Math.round(cy - 4), Math.round(cx + 6), Math.round(cy - 4)] }];
+        return { move: { act: "part", k: me.part, s }, wait: 1500 + r() * (hard ? 4000 : 9000) };
+    }
+    if (v.phase === "build") {
+        if (v.built[me.seat] || !me.hand) return null;
+        if (me.build.pieces.length) return { move: { act: "done" }, wait: 1500 + r() * 3000 };
+        const pieces = [], used = new Set();
+        Object.keys(MM_SPOT).forEach((kind) => {
+            const p = me.hand.find((h) => h.kind === kind && !used.has(h.id)) || me.hand.find((h) => !used.has(h.id));
+            if (!p) return;
+            used.add(p.id);
+            const [x, y, sz] = MM_SPOT[kind];
+            pieces.push({ p: p.id, x: x + Math.round((r() - 0.5) * 20), y: y + Math.round((r() - 0.5) * 20), r: Math.round((r() - 0.5) * (hard ? 20 : 60)), s: sz, f: r() < 0.2 });
+        });
+        return { move: { act: "build", b: { pieces, name: MM_NAMES[Math.floor(r() * MM_NAMES.length)] } }, wait: 4000 + r() * (hard ? 10000 : 25000) };
+    }
+    if (v.phase === "vote") {
+        if (me.vote !== null && me.vote !== undefined) return null;
+        const opts = v.monsters.map((_, b) => b).filter((b) => b !== me.mine);
+        if (!opts.length) return null;
+        return { move: { act: "vote", b: opts[Math.floor(r() * opts.length)] }, wait: 2000 + r() * 6000 };
+    }
     return null;
 }
 
@@ -2060,7 +2095,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
-    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot,
+    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,

@@ -1,47 +1,20 @@
-// Hide in the Picture: the TV shows a busy scene (a garden, a kitchen, a beach, outer space). Each round one player is
-// the searcher. Everyone else gets a secret thing to draw that belongs in the scene ("a snail"), drawing with only
-// the scene's colours. Then they hide their drawing somewhere in the picture: drag it, turn it, and size it (but not
+// Hide in the Picture: each round is a famous busy painting (Bruegel, Renoir, Seurat, Rousseau...) that the searcher
+// hasn't seen: the TV keeps it covered until the search. Everyone else gets a secret thing to draw that fits the
+// painting ("a dog" for Hunters in the Snow), drawing with only colours picked from the painting. Then they hide their drawing somewhere in the picture: drag it, turn it, and size it (but not
 // too small or too big). The searcher pans and zooms around on their phone (the TV follows along) with a limited
 // number of taps to find the drawings. Hiders score for every 10 seconds they stay hidden; the searcher scores for
 // each find. Afterwards everyone checks the drawings against their prompts: a drawing most people say isn't really
 // its thing scores nothing.
 const { seats, ranked } = require("../rank");
 const MS = { draw: 90000, hide: 35000, seek: 60000, check: 25000, reveal: 10000 };
-const W = 1000, H = 600, FIND = 3, LOST = 8, MIN = 0.6, MAX = 1.6;
+const PICK = 4, W = 1000, FIND = 3, LOST = 8, MIN = 0.6, MAX = 1.6, SIZE = 80;
+const ART = require("./hideout-art").filter((a) => a.w && a.colors);
 
-const THEMES = [
-    {
-        id: "garden", name: "Garden", size: 70, items: ["🌹", "🍄", "🌳", "🌲", "🐝", "🦋", "🐌", "🐦", "🐿️", "🪨", "🌼", "🍀", "🐸", "🦔", "🥕", "🐇", "🦆"],
-        colors: ["#2f7d32", "#66bb6a", "#a5d6a7", "#8d6e63", "#5d4037", "#ffeb3b", "#ff7043", "#e91e63", "#ffffff", "#212121"],
-        prompts: ["a snail", "a ladybug", "a watering can", "a flower pot", "a worm", "a bird", "a mushroom", "a garden gnome", "a leaf", "a butterfly", "a frog", "a carrot", "a rake", "a sunflower", "a bee", "a birdhouse"],
-    },
-    {
-        id: "kitchen", name: "Kitchen", size: 70, items: ["🍎", "🍇", "🍓", "🍞", "🧀", "🥚", "☕", "🍳", "🔪", "🍋", "🥕", "🧁", "🍪", "🍩", "🍰", "🍯", "🫖", "🥐", "🍕"],
-        colors: ["#fff3e0", "#ffcc80", "#ff7043", "#d32f2f", "#8d6e63", "#ffeb3b", "#81c784", "#90caf9", "#ffffff", "#212121"],
-        prompts: ["a spoon", "a cup", "a banana", "a cookie", "an egg", "an apple", "a fork", "a cooking pot", "a piece of cheese", "a slice of pizza", "a lemon", "a cupcake", "a salt shaker", "a frying pan", "a donut", "a rolling pin"],
-    },
-    {
-        id: "beach", name: "Beach", size: 70, items: ["🦀", "🏖️", "🐟", "🌊", "🦩", "🍉", "🍹", "🕶️", "🐙", "🦑", "🐳", "☀️", "🪣"],
-        colors: ["#fff59d", "#ffe0b2", "#4fc3f7", "#0288d1", "#ff8a65", "#e57373", "#81c784", "#ffffff", "#8d6e63", "#212121"],
-        prompts: ["a seashell", "a starfish", "a crab", "a bucket", "sunglasses", "a fish", "a beach ball", "a palm tree", "a beach umbrella", "a sandcastle", "a flip-flop", "a seagull", "a sailboat", "an octopus", "a surfboard", "an ice cream cone"],
-    },
-    {
-        id: "space", name: "Outer space", size: 70, items: ["🚀", "🌙", "⭐", "🪐", "☄️", "👽", "🔭", "👾", "🌑"],
-        colors: ["#0d1b3d", "#283593", "#7e57c2", "#b39ddb", "#ffeb3b", "#ff7043", "#80deea", "#ffffff", "#9e9e9e", "#212121"],
-        prompts: ["a rocket", "a star", "a planet with rings", "an alien", "a comet", "a moon", "a satellite", "an astronaut", "a flying saucer", "a meteor", "a space helmet", "a robot", "a ray gun", "a black hole", "a space dog", "a telescope"],
-    },
-];
+const THEMES = ART.map((a) => ({ ...a, img: "/hideout/" + a.id + ".jpg", size: SIZE, H: Math.round((W * a.h) / a.w) }));
 
 const shuffle = (rng, a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const rnd = (rng, a, b) => a + rng() * (b - a);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-
-// a busy picture: lots of the theme's things, scattered and overlapping
-function scene(rng, th) {
-    const out = [];
-    for (let k = 0; k < 58; k++) out.push({ t: th.items[Math.floor(rng() * th.items.length)], x: Math.round(rnd(rng, 30, W - 30)), y: Math.round(rnd(rng, 40, H - 30)), s: Math.round(rnd(rng, 42, 96)), r: Math.round(rnd(rng, -25, 25)) });
-    return out.sort((a, b) => a.y - b.y);
-}
 
 // strokes: [{c: colour index, w: 1-3, p: [x,y,x,y...] in 0-100}]
 function validStrokes(s, th) {
@@ -62,16 +35,18 @@ function startRound(state, ctx) {
     state.searcher = state.order[(state.round - 1) % state.n];
     const th = THEMES[state.themes[(state.round - 1) % THEMES.length]];
     state.theme = th.id;
-    state.items = scene(ctx.rng, th);
+    // each hider picks what to draw from 4 things, different from everyone else's where there are enough
     const prompts = shuffle(ctx.rng, th.prompts);
-    state.prompt = seats(state.n).map((s, k) => (s === state.searcher ? null : prompts[k % prompts.length]));
+    state.choices = seats(state.n).map((s) => (s === state.searcher ? null : []));
+    hiders(state).forEach((s, k) => { for (let j = 0; j < PICK; j++) state.choices[s].push(prompts[(k * PICK + j) % prompts.length]); });
+    state.prompt = seats(state.n).map(() => null);
     state.strokes = seats(state.n).map(() => []);
     state.drawn = seats(state.n).map((s) => s === state.searcher);
     state.place = seats(state.n).map(() => null);
     state.placed = seats(state.n).map((s) => s === state.searcher);
     state.pieces = [];
     state.taps = [];
-    state.view = { x: W / 2, y: H / 2, z: 1 };
+    state.view = { x: W / 2, y: th.H / 2, z: 1 };
     state.votes = {};
     phase(state, ctx, "draw");
 }
@@ -89,9 +64,10 @@ function advance(state, ctx) {
     if (state.phase === "draw") {
         // anyone who drew something gets a spot picked for them to start (they can move it)
         hiders(state).forEach((s) => {
+            if (!state.prompt[s]) state.prompt[s] = state.choices[s][0];
             if (!state.strokes[s].length) { state.placed[s] = true; return; }
             state.drawn[s] = true;
-            state.place[s] = { x: Math.round(rnd(ctx.rng, 80, W - 80)), y: Math.round(rnd(ctx.rng, 80, H - 80)), r: 0, s: th.size };
+            state.place[s] = { x: Math.round(rnd(ctx.rng, 80, W - 80)), y: Math.round(rnd(ctx.rng, 80, th.H - 80)), r: 0, s: th.size };
         });
         if (hiders(state).every((s) => !state.strokes[s].length)) return endRound(state, ctx);
         return phase(state, ctx, "hide");
@@ -125,11 +101,13 @@ function endRound(state, ctx) {
     phase(state, ctx, "reveal");
 }
 
+const secret = (state) => state.phase === "draw" || state.phase === "hide";
+const paint = (th) => ({ id: th.id, name: th.name, artist: th.artist, year: th.year, img: th.img, colors: th.colors, size: th.size });
 function pub(state) {
     const th = THEMES.find((t) => t.id === state.theme);
     const v = {
         phase: state.phase, round: state.round, rounds: state.rounds, searcher: state.searcher, deadline: state.deadline, score: state.score, history: state.history,
-        theme: { id: th.id, name: th.name, colors: th.colors, size: th.size }, items: state.items, W, H, MIN, MAX,
+        theme: secret(state) ? { colors: th.colors, size: th.size } : { id: th.id, name: th.name, artist: th.artist, year: th.year, img: th.img, colors: th.colors, size: th.size }, W, H: th.H, MIN, MAX,
         drawn: state.drawn, placed: state.placed, last: state.last,
     };
     if (state.phase === "seek" || state.phase === "check" || state.phase === "reveal") {
@@ -153,7 +131,7 @@ module.exports = {
     options: {
         rounds: { label: "Rounds", values: [3, 4, 6, 8], def: 4, icon: "🔎", say: "How many rounds: the searcher changes every round" },
     },
-    THEMES, validStrokes, W, H,
+    THEMES, validStrokes, W,
     init({ rng, ctx, options = {}, players = 4 }) {
         rng = rng || ctx.rng;
         const n = Math.max(3, players);
@@ -163,7 +141,8 @@ module.exports = {
     },
     view(state, seat) {
         const v = pub(state);
-        v.me = { seat, searcher: seat === state.searcher, prompt: state.prompt[seat], strokes: state.strokes[seat], place: state.place[seat] };
+        v.me = { seat, searcher: seat === state.searcher, prompt: state.prompt[seat], choices: state.phase === "draw" ? state.choices[seat] : null, strokes: state.strokes[seat], place: state.place[seat] };
+        if (seat !== state.searcher) v.theme = paint(THEMES.find((t) => t.id === state.theme));
         if (state.phase === "check") v.me.votes = state.pieces.map((p, b) => state.votes[b + ":" + seat]);
         return v;
     },
@@ -175,6 +154,8 @@ module.exports = {
         const th = THEMES.find((t) => t.id === state.theme), me = seat === state.searcher;
         if (state.phase === "draw") {
             if (me) return { error: "You're searching this round. No peeking!" };
+            if (p.act === "pick") { if (!state.choices[seat].includes(p.t)) return { error: "Pick one of your things." }; state.prompt[seat] = p.t; return { ok: true }; }
+            if (!state.prompt[seat]) return { error: "Pick what to draw first." };
             if (p.act === "strokes") { if (!validStrokes(p.s, th)) return { error: "That drawing is too big." }; state.strokes[seat] = p.s; return { ok: true, quiet: true }; }
             if (p.act === "done") {
                 if (p.s !== undefined) { if (!validStrokes(p.s, th)) return { error: "That drawing is too big." }; state.strokes[seat] = p.s; }
@@ -190,7 +171,7 @@ module.exports = {
             if (p.act === "place") {
                 const { x, y, r, s } = p;
                 if (![x, y, r, s].every(Number.isFinite)) return { error: "Bad spot." };
-                state.place[seat] = { x: Math.round(clamp(x, 0, W)), y: Math.round(clamp(y, 0, H)), r: Math.round(((r % 360) + 360) % 360), s: Math.round(clamp(s, th.size * MIN, th.size * MAX)) };
+                state.place[seat] = { x: Math.round(clamp(x, 0, W)), y: Math.round(clamp(y, 0, th.H)), r: Math.round(((r % 360) + 360) % 360), s: Math.round(clamp(s, th.size * MIN, th.size * MAX)) };
                 return { ok: true, quiet: true };
             }
             if (p.act === "done") {
@@ -204,7 +185,7 @@ module.exports = {
             if (!me) return { error: "Only the searcher can look. Keep a straight face!" };
             if (p.act === "view") {
                 if (![p.x, p.y, p.z].every(Number.isFinite)) return { error: "Bad view." };
-                state.view = { x: Math.round(clamp(p.x, 0, W)), y: Math.round(clamp(p.y, 0, H)), z: Math.round(clamp(p.z, 1, 4) * 10) / 10 };
+                state.view = { x: Math.round(clamp(p.x, 0, W)), y: Math.round(clamp(p.y, 0, th.H)), z: Math.round(clamp(p.z, 1, 4) * 10) / 10 };
                 return { ok: true };
             }
             if (p.act === "tap") {
