@@ -1044,6 +1044,27 @@ function excuseBot(v, k) {
     return null;
 }
 
+// Traffic Jam: each bot watches its own lights and switches one when the red side is backing up more than the green
+// side (hard bots also rush to clear a queue that's nearly full, and let ambulances through first).
+function trafficBot(v, k) {
+    if (v.phase !== "play") return null;
+    const hard = k.level === "hard";
+    k.mem.flip = k.mem.flip || {};
+    const weight = (q) => q.length + (q.includes("a") ? 4 : 0) + (hard && q.length >= v.cap - 1 ? 4 : 0);
+    let best = null;
+    for (const i of v.me.mine) {
+        const L = v.lights[i], q = v.q[i];
+        if (L.broken || L.yellow || v.t - (k.mem.flip[i] || -9) < (hard ? 3 : 5)) continue;
+        const green = L.go === "ns" ? weight(q.n) + weight(q.s) : weight(q.e) + weight(q.w);
+        const red = L.go === "ns" ? weight(q.e) + weight(q.w) : weight(q.n) + weight(q.s);
+        const gap = red - green - (hard ? 1 : 2);
+        if (gap > 0 && (!best || gap > best.gap)) best = { i, gap };
+    }
+    if (!best) return null;
+    k.mem.flip[best.i] = v.t;
+    return { move: { act: "flip", i: best.i }, wait: think(k, [600, 1400], [150, 400]) };
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -2009,7 +2030,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
-    excuse: excuseBot,
+    excuse: excuseBot, traffic: trafficBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
