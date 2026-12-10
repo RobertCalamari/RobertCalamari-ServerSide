@@ -1155,6 +1155,26 @@ function blueprintBot(v, k) {
     return null;
 }
 
+// Zoom Out: pick a thing, doodle, pick a spot; guessers get it right more often as the picture pulls out
+const ZO_WRONG = ["blob", "hat", "dog", "tree", "cloud", "fish", "rock", "car", "potato", "bird", "worm", "face"];
+function zoomoutBot(v, k) {
+    const r = k.rng || Math.random, me = v.me, hard = k.level !== "easy";
+    if (v.phase === "draw" && !v.drawn[me.seat]) {
+        if (!me.thing) return { move: { act: "pick", t: me.choices[Math.floor(r() * me.choices.length)] }, wait: 1500 + r() * 3000 };
+        const pts = [], cx = 35 + r() * 30, cy = 35 + r() * 30;
+        for (let a = 0; a <= 14; a++) pts.push(Math.round(cx + Math.cos(a / 2.2) * 25), Math.round(cy + Math.sin(a / 2.2) * 20));
+        const st = [{ c: Math.floor(r() * 10), w: 3, p: pts.map((x) => Math.max(0, Math.min(100, x))) }, { c: 0, w: 2, p: [Math.round(cx - 8), Math.round(cy), Math.round(cx + 8), Math.round(cy)] }];
+        return { move: { act: "done", s: st, spot: [Math.round(cx + 10), Math.round(cy - 5)] }, wait: 15000 + r() * (hard ? 30000 : 50000) };
+    }
+    if (v.phase === "guess" && v.artist !== me.seat && v.got[me.seat] === null && v.guessed[me.seat] < v.level) {
+        const st = k.state, thing = st.thing[v.artist], d = st.details[v.artist];
+        const right = r() < (hard ? 0.06 : 0.03) + v.level * (hard ? 0.16 : 0.1);
+        const t = right ? thing + (d && r() < 0.6 ? " " + d : "") : ZO_WRONG[Math.floor(r() * ZO_WRONG.length)];
+        return { move: { act: "guess", t }, wait: 1500 + r() * 4500 };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -2120,7 +2140,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
-    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot, blueprint: blueprintBot,
+    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot, blueprint: blueprintBot, zoomout: zoomoutBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
