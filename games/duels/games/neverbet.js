@@ -1,6 +1,7 @@
 // Never Have I Bet: a confession pops up ("I've sent a text to the wrong person"). Everyone secretly taps Yes or No,
 // then bets how many people in the room said Yes. Only the count is revealed, never who. Spot on = 3 points and you
 // hand out 3 sips; closest = 2 points and 2 sips; furthest off drinks 2. Eight confessions, most points wins.
+// options.drinks = false: points only, and no confessions about drinking.
 const { ranked, seats } = require("../rank");
 const ROUNDS = 8;
 const ASK_MS = 30000;
@@ -63,6 +64,7 @@ function pub(state) {
         line: state.lines[state.round - 1],
         deadline: state.deadline,
         n: state.score.length,
+        drinks: state.drinks,
         in: state.bet.map((b, s) => b !== null && state.yes[s] !== null),
         score: state.score,
         last: state.last,
@@ -77,12 +79,14 @@ module.exports = {
     players: [3, 12],
     LINES,
     options: {
-        rounds: { label: "Confessions", values: [5, 8, 12], def: 8, icon: "🍺", say: "Most points after the last confession wins" },
+        rounds: { label: "Confessions", values: [5, 8, 12], def: 8, icon: "💬", say: "Most points after the last confession wins" },
+        drinks: { label: "Drinking", values: [true, false], def: true, icon: "🍺", say: { true: "Closest gives out sips, furthest drinks", false: "Just points. Tap to play it as a drinking game" } },
     },
     init({ rng, ctx, options = {}, players = 3 }) {
-        const pool = LINES.slice();
+        const drinks = options.drinks !== false;
+        const pool = LINES.filter((l) => drinks || !/drink/i.test(l));
         const lines = seats(options.rounds || ROUNDS).map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0]);
-        const state = { lines, round: 0, phase: "ask", score: new Array(players).fill(0), yes: [], bet: [], last: null, deadline: null };
+        const state = { lines, drinks, round: 0, phase: "ask", score: new Array(players).fill(0), yes: [], bet: [], last: null, deadline: null };
         startRound(state, ctx);
         return state;
     },
