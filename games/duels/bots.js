@@ -1065,6 +1065,36 @@ function trafficBot(v, k) {
     return { move: { act: "flip", i: best.i }, wait: think(k, [600, 1400], [150, 400]) };
 }
 
+// Hide in the Picture: bots draw a quick doodle (a blob with a few lines) in the scene's colours, hide it on top of
+// something busy, search by tapping (hard bots spot drawings more often), and mostly vote that drawings look right.
+function hideoutBot(v, k) {
+    const hard = k.level === "hard", me = v.me;
+    if (v.phase === "draw" && !me.searcher && !v.drawn[k.seat]) {
+        const n = v.theme.colors.length, c1 = Math.floor(k.rng() * (n - 2)), pts = [];
+        for (let a = 0; a <= 12; a++) pts.push(Math.round(50 + 30 * Math.cos(a / 2)), Math.round(50 + 26 * Math.sin(a / 2)));
+        const strokes = [{ c: c1, w: 3, p: pts }, { c: n - 1, w: 2, p: [35, 45, 45, 45] }, { c: n - 1, w: 2, p: [55, 45, 65, 45] }, { c: (c1 + 3) % n, w: 2, p: [40, 62, 50, 68, 60, 62] }];
+        return { move: { act: "done", s: strokes }, wait: think(k, [20000, 60000], [15000, 40000]) };
+    }
+    if (v.phase === "hide" && !me.searcher && me.place && !v.placed[k.seat]) {
+        const spot = hard ? v.items[Math.floor(k.rng() * v.items.length)] : { x: 60 + k.rng() * (v.W - 120), y: 60 + k.rng() * (v.H - 120) };
+        const size = v.theme.size * (v.MIN + k.rng() * (hard ? 0.3 : 0.9));
+        return { moves: [{ act: "place", x: spot.x, y: spot.y, r: Math.round(k.rng() * 60 - 30), s: size }, { act: "done" }].slice(0, k.mem.placed ? 2 : 1), wait: think(k, [4000, 15000], [3000, 10000]), ...(k.mem.placed = true, {}) };
+    }
+    if (v.phase === "seek" && me.searcher && v.tapsLeft > 0) {
+        const open = v.pieces.filter((p) => p.found === null);
+        if (!open.length) return null;
+        const hit = k.rng() < (hard ? 0.5 : 0.28), p = open[Math.floor(k.rng() * open.length)];
+        const x = hit ? p.x + (k.rng() - 0.5) * p.s * 0.6 : 40 + k.rng() * (v.W - 80), y = hit ? p.y + (k.rng() - 0.5) * p.s * 0.6 : 40 + k.rng() * (v.H - 80);
+        return { moves: [{ act: "view", x, y, z: 2 }, { act: "tap", x, y }].slice(k.mem.look === v.tapsLeft ? 1 : 0, k.mem.look === v.tapsLeft ? 2 : 1), wait: think(k, [3000, 8000], [2000, 5000]), ...(k.mem.look = v.tapsLeft, {}) };
+    }
+    if (v.phase === "check" && me.votes) {
+        if (v.voted[k.seat]) return null;
+        return { moves: v.pieces.map((p, j) => (me.votes[j] === undefined ? { act: "vote", b: j, ok: k.rng() < (hard ? 0.9 : 0.75) } : null)).filter(Boolean), wait: think(k, [3000, 9000], [2000, 6000]) };
+    }
+    if (v.phase !== "hide") k.mem.placed = false;
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -2030,7 +2060,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
-    excuse: excuseBot, traffic: trafficBot,
+    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
