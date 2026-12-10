@@ -1032,6 +1032,37 @@ function heistBot(v, k) {
     return { move: { act: "move", d: dir }, wait: think(k, [500, 900], [300, 500]) };
 }
 
+// Excuse Machine: bots put spare words in, pass words at random, fill an excuse template with their 3 words, vote at
+// random, and guess the forced word in each excuse (hard bots go for the oddest-looking word).
+function excuseBot(v, k) {
+    const X = G("excuse");
+    if (v.phase === "words" && v.me.entered.length < 4) {
+        const list = X.SPARE.slice().sort(() => k.rng() - 0.5).slice(0, 8).map((t) => ({ act: "word", t }));
+        return { moves: list, wait: think(k, [3000, 9000], [2000, 5000]) };
+    }
+    if (v.phase === "pass") {
+        const h = v.me.hand, x = v.me.sent;
+        if (x.l === null) return { move: { act: "send", side: "l", w: pick(k, h.filter((w) => w !== x.r)) }, wait: think(k, [3000, 10000], [2000, 6000]) };
+        if (x.r === null) return { move: { act: "send", side: "r", w: pick(k, h.filter((w) => w !== x.l)) }, wait: think(k, [2000, 6000], [1500, 4000]) };
+        return null;
+    }
+    if (v.phase === "write" && v.me.writing && !v.me.done) {
+        const w = v.me.words.slice().sort(() => k.rng() - 0.5);
+        const t = pick(k, X.TEMPLATES).replace(/\{(\d)\}/g, (_, i) => w[+i]);
+        return { move: { act: "done", t }, wait: think(k, [20000, 60000], [15000, 40000]) };
+    }
+    if (v.phase === "vote") {
+        const others = v.texts.map((_, b) => b).filter((b) => b !== v.me.mine);
+        if (v.me.voter && v.me.vote === null) return { move: { act: "vote", b: pick(k, others) }, wait: think(k, [6000, 20000], [4000, 12000]) };
+        const b = others.find((o) => v.me.spots[o] === null);
+        if (b === undefined) return null;
+        const words = v.texts[b].toLowerCase().replace(/[^a-z' ]/g, " ").split(/\s+/).filter((x) => x.length > 2);
+        const w = k.level === "hard" ? words.slice().sort((a, c) => c.length - a.length + (k.rng() - 0.5) * 3)[0] : pick(k, words);
+        return { move: { act: "spot", b, w }, wait: think(k, [2000, 6000], [1500, 4000]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1997,6 +2028,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
+    excuse: excuseBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
