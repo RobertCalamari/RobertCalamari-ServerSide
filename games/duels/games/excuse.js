@@ -1,12 +1,12 @@
 // Excuse Machine: the TV shows a disaster ("You crashed your boss's car"). At the start everyone types 4 words into
-// a pool. Each round your phone deals you 4 of them: send one to the player on your left and one to your right
-// (pick the hardest to fit in). Then write an excuse that uses the 2 words you were sent plus 1 wild card. Everyone
-// votes for the excuse they'd believe (3 points a vote), and taps the one word in each excuse they think was forced:
-// right guesses score 1, and every wrong guess scores 1 for the writer. The last round is the Boss round: the TV
+// a pool. Each round your phone secretly deals you 3 of them (never your own). Write an excuse; using the words is up
+// to you, but each one you sneak in is worth 2 points. Everyone votes for the excuse they'd believe (3 points a vote),
+// and taps the one word in each excuse they think was secret: right guesses score 1, and on an excuse that used at
+// least one secret word, every wrong guess scores 1 for the writer. The last round is the Boss round: the TV
 // names one player as the person you wronged, and they alone pick the excuse they'd accept (5 points).
 const { ranked, seats } = require("../rank");
-const MS = { words: 70000, pass: 30000, write: 90000, vote: 60000, reveal: 12000 };
-const VOTE = 3, SPOT = 1, BOSS = 5, MISS = 3, LEN = 220;
+const MS = { words: 70000, write: 100000, vote: 60000, reveal: 12000 };
+const VOTE = 3, SPOT = 1, BOSS = 5, USED = 2, LEN = 220;
 
 const DISASTERS = [
     "You're 2 hours late to your own wedding.", "You crashed your boss's car.", "You missed your flight. Again.", "You forgot your best friend's birthday party. It was at your house.",
@@ -42,48 +42,32 @@ const has = (text, w) => text.toLowerCase().includes(w.toLowerCase());
 
 function startRound(state, ctx) {
     state.round++;
-    state.phase = "pass";
     const last = state.round === state.rounds && state.n >= 4;
     state.boss = last ? Math.floor(ctx.rng() * state.n) : null;
     const pool = state.disasters;
     state.disaster = last ? state.bosses[state.round % state.bosses.length] : pool[(state.round - 1) % pool.length];
-    // deal 4 words each, never your own
-    state.hand = seats(state.n).map((s) => shuffle(ctx.rng, state.pool.filter((w) => w.by !== s)).slice(0, 4).map((w) => w.t));
-    state.sent = seats(state.n).map(() => ({ l: null, r: null }));
+    // deal 3 secret words each, never your own, and nobody shares a word if the pool is big enough
+    const taken = new Set();
+    state.words = seats(state.n).map((s) => {
+        const mine = shuffle(ctx.rng, state.pool.filter((w) => w.by !== s));
+        const pick = mine.filter((w) => !taken.has(w.t)).concat(mine.filter((w) => taken.has(w.t))).slice(0, 3).map((w) => w.t);
+        pick.forEach((t) => taken.add(t));
+        return pick;
+    });
     state.text = seats(state.n).map(() => "");
     state.done = seats(state.n).map(() => false);
-    state.deadline = ctx.now() + MS.pass;
-    const r = state.round;
-    ctx.later(MS.pass, () => { if (state.round === r && state.phase === "pass") write(state, ctx); });
-}
-
-const writers = (state) => seats(state.n).filter((s) => s !== state.boss);
-const left = (state, s) => (s + 1) % state.n, right = (state, s) => (s + state.n - 1) % state.n;
-
-function write(state, ctx) {
-    // anyone who didn't pick sends their first two words
-    seats(state.n).forEach((s) => {
-        const h = state.hand[s], x = state.sent[s];
-        if (x.l === null) x.l = h.find((w) => w !== x.r);
-        if (x.r === null) x.r = h.find((w) => w !== x.l);
-    });
-    state.words = seats(state.n).map((s) => {
-        const got = [state.sent[right(state, s)].l, state.sent[left(state, s)].r];
-        if (got[0].toLowerCase() === got[1].toLowerCase()) got[1] = shuffle(ctx.rng, state.pool.map((w) => w.t)).find((w) => w.toLowerCase() !== got[0].toLowerCase());
-        const wild = shuffle(ctx.rng, state.pool.map((w) => w.t)).find((w) => !got.some((g) => g.toLowerCase() === w.toLowerCase()));
-        return got.concat(wild);
-    });
     state.phase = "write";
     state.deadline = ctx.now() + MS.write;
     const r = state.round;
     ctx.later(MS.write, () => { if (state.round === r && state.phase === "write") vote(state, ctx); });
 }
 
+const writers = (state) => seats(state.n).filter((s) => s !== state.boss);
 function vote(state, ctx) {
     state.phase = "vote";
     // the excuses in a shuffled order, no names
     state.order = shuffle(ctx.rng, writers(state));
-    state.order.forEach((s) => { if (!state.text[s].trim()) state.text[s] = "Uh. I've got nothing. " + state.words[s].join(", ") + "."; });
+    state.order.forEach((s) => { if (!state.text[s].trim()) state.text[s] = "Uh. I've got nothing. Sorry about that."; });
     state.votes = seats(state.n).map(() => null);
     state.spots = seats(state.n).map(() => state.order.map(() => null));
     state.deadline = ctx.now() + MS.vote;
@@ -94,19 +78,19 @@ function vote(state, ctx) {
 const voters = (state) => (state.boss !== null ? [state.boss] : seats(state.n));
 
 function reveal(state, ctx) {
-    const pts = seats(state.n).map(() => 0), got = state.order.map(() => 0), fooled = state.order.map(() => 0), missing = state.order.map((s) => state.words[s].filter((w) => !has(state.text[s], w)));
+    const pts = seats(state.n).map(() => 0), got = state.order.map(() => 0), fooled = state.order.map(() => 0), used = state.order.map((s) => state.words[s].filter((w) => has(state.text[s], w)));
     seats(state.n).forEach((s) => {
         const b = state.votes[s];
         if (b !== null && voters(state).includes(s)) { got[b]++; pts[state.order[b]] += state.boss !== null ? BOSS : VOTE; }
         state.spots[s].forEach((w, b) => {
             if (!w) return;
             const forced = state.words[state.order[b]].some((x) => x.toLowerCase().split(" ").includes(w.toLowerCase()) || x.toLowerCase() === w.toLowerCase());
-            if (forced) pts[s] += SPOT; else { pts[state.order[b]] += SPOT; fooled[b]++; }
+            if (forced) pts[s] += SPOT; else if (used[b].length) { pts[state.order[b]] += SPOT; fooled[b]++; }
         });
     });
-    state.order.forEach((s, b) => (pts[s] -= missing[b].length * MISS));
+    state.order.forEach((s, b) => (pts[s] += used[b].length * USED));
     pts.forEach((p, s) => (state.score[s] += p));
-    state.last = { round: state.round, disaster: state.disaster, boss: state.boss, order: state.order.slice(), texts: state.order.map((s) => state.text[s]), words: state.order.map((s) => state.words[s]), got, fooled, missing, pts };
+    state.last = { round: state.round, disaster: state.disaster, boss: state.boss, order: state.order.slice(), texts: state.order.map((s) => state.text[s]), words: state.order.map((s) => state.words[s]), got, fooled, used, pts };
     state.phase = "reveal";
     state.deadline = ctx.now() + MS.reveal;
     const r = state.round;
@@ -118,7 +102,7 @@ function reveal(state, ctx) {
 }
 
 function begin(state, ctx) {
-    // top the pool up so everyone always has words to pass
+    // top the pool up so everyone always gets 3 words
     const need = Math.max(0, state.n * 5 + 4 - state.pool.length);
     shuffle(ctx.rng, SPARE).filter((w) => !state.pool.some((p) => p.t.toLowerCase() === w)).slice(0, need).forEach((t) => state.pool.push({ t, by: -1 }));
     startRound(state, ctx);
@@ -129,7 +113,6 @@ function pub(state) {
     v.disaster = state.phase === "words" ? null : state.disaster;
     v.boss = state.boss;
     if (state.phase === "words") v.in = state.entered.map((e) => e.length >= 4);
-    if (state.phase === "pass") v.in = state.sent.map((x) => x.l !== null && x.r !== null);
     if (state.phase === "write") v.in = state.done.slice();
     if (state.phase === "vote") { v.texts = state.order.map((s) => state.text[s]); v.in = seats(state.n).map((s) => state.votes[s] !== null); }
     if (state.phase === "reveal" || state.phase === "done") v.last = state.last;
@@ -155,7 +138,6 @@ module.exports = {
     view(state, seat) {
         const v = pub(state);
         v.me = { seat, entered: state.entered[seat] };
-        if (state.phase === "pass") { v.me.hand = state.hand[seat]; v.me.sent = state.sent[seat]; v.me.leftName = left(state, seat); v.me.rightName = right(state, seat); }
         if (state.phase === "write") { v.me.words = state.words[seat]; v.me.text = state.text[seat]; v.me.done = state.done[seat]; v.me.writing = seat !== state.boss; }
         if (state.phase === "vote") { v.me.mine = state.order.indexOf(seat); v.me.vote = state.votes[seat]; v.me.spots = state.spots[seat]; v.me.voter = voters(state).includes(seat); }
         return v;
@@ -174,15 +156,6 @@ module.exports = {
             state.pool.push({ t, by: seat });
             state.entered[seat].push(t);
             if (state.entered.every((e) => e.length >= 4)) begin(state, ctx);
-            return { ok: true };
-        }
-        if (state.phase === "pass") {
-            const side = p.side === "l" ? "l" : p.side === "r" ? "r" : null;
-            if (p.act !== "send" || !side || !state.hand[seat].includes(p.w)) return { error: "Pick a word to send." };
-            const x = state.sent[seat], other = side === "l" ? "r" : "l";
-            if (x[other] === p.w) x[other] = null;
-            x[side] = p.w;
-            if (state.sent.every((y) => y.l !== null && y.r !== null)) write(state, ctx);
             return { ok: true };
         }
         if (state.phase === "write") {

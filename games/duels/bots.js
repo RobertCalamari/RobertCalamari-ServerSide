@@ -1033,7 +1033,7 @@ function heistBot(v, k) {
     return { move: { act: "move", d: dir }, wait: think(k, [500, 900], [300, 500]) };
 }
 
-// Excuse Machine: bots put spare words in, pass words at random, fill an excuse template with their 3 words, vote at
+// Excuse Machine: bots put spare words in, fill an excuse template with their secret words, vote at
 // random, and guess the forced word in each excuse (hard bots go for the oddest-looking word).
 function excuseBot(v, k) {
     const X = G("excuse");
@@ -1041,14 +1041,9 @@ function excuseBot(v, k) {
         const list = X.SPARE.slice().sort(() => k.rng() - 0.5).slice(0, 8).map((t) => ({ act: "word", t }));
         return { moves: list, wait: think(k, [3000, 9000], [2000, 5000]) };
     }
-    if (v.phase === "pass") {
-        const h = v.me.hand, x = v.me.sent;
-        if (x.l === null) return { move: { act: "send", side: "l", w: pick(k, h.filter((w) => w !== x.r)) }, wait: think(k, [3000, 10000], [2000, 6000]) };
-        if (x.r === null) return { move: { act: "send", side: "r", w: pick(k, h.filter((w) => w !== x.l)) }, wait: think(k, [2000, 6000], [1500, 4000]) };
-        return null;
-    }
     if (v.phase === "write" && v.me.writing && !v.me.done) {
-        const w = v.me.words.slice().sort(() => k.rng() - 0.5);
+        // easy bots sometimes leave a word out (it's optional)
+        const w = v.me.words.slice().sort(() => k.rng() - 0.5).map((x) => (k.level === "hard" || k.rng() < 0.7 ? x : pick(k, X.SPARE)));
         const t = pick(k, X.TEMPLATES).replace(/\{(\d)\}/g, (_, i) => w[+i]);
         return { move: { act: "done", t }, wait: think(k, [20000, 60000], [15000, 40000]) };
     }
