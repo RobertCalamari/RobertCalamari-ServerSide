@@ -948,6 +948,38 @@ function tiltBot(v, k) {
     return null;
 }
 
+// Mixtape: a hard bot writes a tidy groove (kick on the beat, snare on 2 and 4, a melody that steps and lands home);
+// an easy bot scatters notes. Votes go to the busiest-but-not-cluttered bar, or at random for easy bots.
+function mixtapeBot(v, k) {
+    const m = k.mem;
+    if (v.phase === "make" && !v.me.done) {
+        if (m.round === v.round) return { move: { act: "done", on: true }, wait: think(k, [2000, 6000], [1000, 3000]) };
+        m.round = v.round;
+        const bar = { d: v.me.bar.d.slice(), n: v.me.bar.n.slice() };
+        const bits = (list) => list.reduce((t, i) => t | (1 << i), 0);
+        if (k.level === "hard") {
+            bar.d = [bits(k.rng() < 0.5 ? [0, 4] : [0, 3, 4]), bits([2, 6]), bits(k.rng() < 0.5 ? [0, 1, 2, 3, 4, 5, 6, 7] : [1, 3, 5, 7])];
+            let d = Math.floor(k.rng() * 3) + 2;
+            for (let s = 0; s < 8; s++) {
+                if (s % 2 && k.rng() < 0.5) { bar.n[s] = -1; continue; }
+                d = Math.max(0, Math.min(7, d + pick(k, [-1, 1, 1, -2, 2, 0])));
+                bar.n[s] = s === 7 ? 0 : d;
+            }
+        } else {
+            for (let r = 0; r < 3; r++) bar.d[r] = bar.d[r] | bits([0, 1, 2, 3, 4, 5, 6, 7].filter(() => k.rng() < 0.3));
+            for (let s = 0; s < 8; s++) if (k.rng() < 0.6) bar.n[s] = Math.floor(k.rng() * 8);
+        }
+        return { move: { act: "set", bar }, wait: think(k, [15000, 50000], [10000, 30000]) };
+    }
+    if (v.phase === "vote" && v.me.vote === null) {
+        const others = v.bars.map((_, b) => b).filter((b) => b !== v.me.mine);
+        const fit = (b) => -Math.abs(G("mixtape").notes(v.bars[b]) - 16) + k.rng() * 4;
+        const b = k.level === "hard" ? others.sort((a, c) => fit(c) - fit(a))[0] : pick(k, others);
+        return { move: { act: "vote", b }, wait: think(k, [3000, 15000], [2000, 8000]) };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -1911,6 +1943,7 @@ const BOTS = {
     lavafloor: lavaBot,
     crowd: crowdBot,
     tilt: tiltBot,
+    mixtape: mixtapeBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
