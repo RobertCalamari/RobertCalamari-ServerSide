@@ -1175,6 +1175,34 @@ function zoomoutBot(v, k) {
     return null;
 }
 
+// Lifeboat: crew bots play what the boat needs most; the stowaway mostly blends in but slips in hoards and
+// pushes; the smuggler hoards until it has 3; votes lean no unless the target looks shady
+function lifeboatBot(v, k) {
+    const r = k.rng || Math.random, me = v.me, hard = k.level !== "easy", seat = me.seat;
+    if (v.phase === "play" && me.card === null) {
+        if (!v.on[seat]) return { move: { act: "card", c: me.role === "stowaway" || r() < 0.15 ? "steal" : "spot" }, wait: 2000 + r() * 6000 };
+        const others = v.on.map((o, i) => (o && i !== seat ? i : -1)).filter((i) => i >= 0);
+        let c;
+        const need = v.hull <= 3 ? "bail" : v.food <= 1 || v.water <= 1 ? (v.water <= 1 && v.food > 1 ? "signal" : "fish") : null;
+        if (me.role === "stowaway" && r() < (hard ? 0.35 : 0.5)) c = r() < 0.5 ? "hoard" : "push";
+        else if (me.role === "smuggler" && me.stash < 3 && r() < 0.45) c = "hoard";
+        else if (need && r() < (hard ? 0.85 : 0.6)) c = need;
+        else { const x = r(); c = x < 0.5 ? "row" : x < 0.68 ? "bail" : x < 0.82 ? "fish" : x < 0.97 ? "signal" : "push"; }
+        if (v.items[seat].includes("uke") && r() < 0.1) c = "uke";
+        const move = { act: "card", c };
+        if (c === "push") { if (!others.length) move.c = "row"; else move.t = others[Math.floor(r() * others.length)]; }
+        return { move, wait: 3000 + r() * 12000 };
+    }
+    if (v.phase === "vote" && v.on[seat] && seat !== v.target && me.vote === null) {
+        const yes = me.role === "stowaway" ? r() < 0.7 : r() < (v.food <= 1 ? 0.45 : 0.2);
+        const moves = [];
+        if (me.role === "doctor" && !v.saveUsed && !me.save && r() < 0.6) moves.push({ act: "save", on: true });
+        moves.push({ act: "vote", yes });
+        return { moves, wait: 2500 + r() * 8000 };
+    }
+    return null;
+}
+
 function paintBot(v, k) {
     if (v.phase !== "play" || k.now() < v.startAt) return null;
     const t = k.now();
@@ -2140,7 +2168,7 @@ const BOTS = {
     tilt: tiltBot,
     mixtape: mixtapeBot,
     heist: heistBot,
-    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot, blueprint: blueprintBot, zoomout: zoomoutBot,
+    excuse: excuseBot, traffic: trafficBot, hideout: hideoutBot, monster: monsterBot, blueprint: blueprintBot, zoomout: zoomoutBot, lifeboat: lifeboatBot,
     oddbot: oddbotBot,
     silhouette: silhouetteBot,
     weather: weatherBot,
