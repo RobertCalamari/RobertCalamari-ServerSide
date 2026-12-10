@@ -2,7 +2,8 @@
 // phone: three drum rows and a melody row, 8 steps each, notes kept to the style's scale so nothing sounds wrong. The
 // TV stitches every bar into one song (each bar played twice, in a shuffled order, names hidden) and plays it. Then
 // everyone votes for the best bar that isn't theirs: 2 points a vote. In remix rounds you start from someone else's
-// bar from the round before, and its first maker gets 1 point per vote too.
+// bar from the round before, and its first maker gets 1 point per vote too. Each bar also has its own sound: pick the
+// lead instrument, pitch, note length, drum kit and tone.
 const { ranked, seats } = require("../rank");
 const MS = { make: 80000, vote: 30000, reveal: 9000, lead: 1500 };
 const STEPS = 8, NOTES = 8, VOTE = 2, ORIG = 1;
@@ -20,14 +21,18 @@ const STYLES = [
 ];
 
 const shuffle = (rng, a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const blank = () => ({ d: [0, 0, 0], n: new Array(STEPS).fill(-1) });
-const copy = (b) => ({ d: b.d.slice(), n: b.n.slice() });
+// each bar's sound: lead instrument, pitch (octave), note length, drum kit, tone. Everyone starts with a random mix
+const SOUND = { lead: 5, oct: 3, len: 3, kit: 4, tone: 3 };
+const randomSound = (rng) => Object.fromEntries(Object.entries(SOUND).map(([k, n]) => [k, Math.floor(rng() * n)]));
+const blank = (rng) => ({ d: [0, 0, 0], n: new Array(STEPS).fill(-1), s: randomSound(rng) });
+const copy = (b) => ({ d: b.d.slice(), n: b.n.slice(), s: { ...b.s } });
 const notes = (b) => b.n.filter((x) => x >= 0).length + b.d.reduce((t, m) => t + m.toString(2).split("1").length - 1, 0);
 // how long the TV takes to play the song: a bar of count-in, then every bar twice
 const songMs = (style, bars) => Math.round(((1 + 2 * bars) * 4 * 60000) / style.bpm);
 
 function valid(b) {
     if (!b || typeof b !== "object" || !Array.isArray(b.d) || !Array.isArray(b.n) || b.d.length !== 3 || b.n.length !== STEPS) return false;
+    if (!b.s || typeof b.s !== "object" || !Object.entries(SOUND).every(([k, n]) => Number.isInteger(b.s[k]) && b.s[k] >= 0 && b.s[k] < n)) return false;
     return b.d.every((m) => Number.isInteger(m) && m >= 0 && m < 1 << STEPS) && b.n.every((x) => Number.isInteger(x) && x >= -1 && x < NOTES);
 }
 
@@ -46,7 +51,7 @@ function startRound(state, ctx) {
     state.remix = state.round > 1 && state.round % 2 === 0;
     const prev = state.history[state.history.length - 1];
     state.from = state.remix ? hand(ctx.rng, state.n) : seats(state.n).map(() => null);
-    state.bars = seats(state.n).map((s) => (state.remix ? copy(prev.bars[prev.order.indexOf(state.from[s])]) : blank()));
+    state.bars = seats(state.n).map((s) => (state.remix ? copy(prev.bars[prev.order.indexOf(state.from[s])]) : blank(ctx.rng)));
     state.done = seats(state.n).map(() => false);
     state.votes = seats(state.n).map(() => null);
     state.deadline = ctx.now() + MS.make;
@@ -104,7 +109,7 @@ module.exports = {
     options: {
         rounds: { label: "Rounds", values: [2, 3, 4], def: 3, icon: "🔁", say: "How many songs you make (every second one is a remix)" },
     },
-    STYLES, STEPS, NOTES, songMs, valid, notes,
+    STYLES, STEPS, NOTES, SOUND, songMs, valid, notes,
     init({ rng, ctx, options = {}, players = 4 }) {
         rng = rng || ctx.rng;
         const state = { n: players, rounds: options.rounds || 3, round: 0, styles: shuffle(rng, STYLES), score: new Array(players).fill(0), history: [], bars: [], done: [], votes: [], from: [], order: [] };

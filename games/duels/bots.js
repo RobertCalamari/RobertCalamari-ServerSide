@@ -955,7 +955,8 @@ function mixtapeBot(v, k) {
     if (v.phase === "make" && !v.me.done) {
         if (m.round === v.round) return { move: { act: "done", on: true }, wait: think(k, [2000, 6000], [1000, 3000]) };
         m.round = v.round;
-        const bar = { d: v.me.bar.d.slice(), n: v.me.bar.n.slice() };
+        const bar = { d: v.me.bar.d.slice(), n: v.me.bar.n.slice(), s: { ...v.me.bar.s } };
+        if (k.rng() < 0.5) bar.s.lead = Math.floor(k.rng() * 5);
         const bits = (list) => list.reduce((t, i) => t | (1 << i), 0);
         if (k.level === "hard") {
             bar.d = [bits(k.rng() < 0.5 ? [0, 4] : [0, 3, 4]), bits([2, 6]), bits(k.rng() < 0.5 ? [0, 1, 2, 3, 4, 5, 6, 7] : [1, 3, 5, 7])];
