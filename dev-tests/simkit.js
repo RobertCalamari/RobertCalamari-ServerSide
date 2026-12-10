@@ -20,10 +20,10 @@ function play(id, { games = 100, players = 5, options = {}, check, after, tick }
         let guard = 0;
         while (!G.result(s) && guard++ < 200000) {
             q.sort((a, b) => a.t - b.t);
-            const nx = q[0];
-            if (!nx) { fail(id + " stalled in " + s.phase); break; }
+            const nx = q[0] || { t: Infinity };
             let who = -1;
             for (let seat = 0; seat < n; seat++) if (due[seat] <= nx.t && (who < 0 || due[seat] < due[who])) who = seat;
+            if (who < 0 && nx.t === Infinity) { fail(id + " stalled in " + s.phase); break; }
             if (who >= 0) {
                 now = Math.max(now, due[who]);
                 const v = JSON.parse(JSON.stringify(G.view(s, who)));
