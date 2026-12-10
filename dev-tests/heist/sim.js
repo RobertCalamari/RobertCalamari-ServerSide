@@ -1,21 +1,18 @@
-// Heist Crew: full bot games (crew bots flash danger, the thief bot dodges it), a leak check (the TV and thief never
-// see guards or cameras before the replay; each crew phone sees only what it holds), and how often heists succeed.
-// node dev-tests/heist/sim.js [games] [players]
+// Heist Crew: full bot games, a leak check (nobody sees guards or cameras before the route plays out, and each phone
+// sees only its own notes), and how often heists succeed. node dev-tests/heist/sim.js [games] [players]
 const { play } = require("../simkit");
 const games = +process.argv[2] || 40, players = +process.argv[3] || 4;
-const st = { heists: 0, made: 0, loot: 0, alarm: 0, dawn: 0 };
-for (const pace of [0, 12]) {
+const st = { heists: 0, made: 0, loot: 0, alarm: 0, dawn: 0, door: 0, other: 0 };
+for (const mole of [false, true]) {
     play("heist", {
-        games, players, options: { pace },
+        games, players, options: { mole },
         check(v, seat, s) {
-            if (v.phase === "heist" || v.phase === "brief") {
-                if (v.reveal || /"route"/.test(JSON.stringify({ ...v, me: null }))) return "guards shown outside the replay";
-                const held = s.hold[seat].length, got = v.me.guards.length + v.me.cams.length;
-                if (got !== held) return "phone shows " + got + " items, holds " + held;
-                if (v.me.thief && got) return "thief holds schedules";
-            }
+            const pub = JSON.stringify({ ...v, me: null });
+            if (v.phase === "plan" && (v.reveal || /"route"|"guards"|"cams"|"dirs"/.test(pub))) return "guards shown before the run";
+            if (JSON.stringify(v.me.notes) !== JSON.stringify(s.notes[seat])) return "wrong notes";
+            if (v.me.mole && seat !== s.mole) return "wrong mole";
         },
-        after(s) { s.results.forEach((r) => { st.heists++; if (r.made) { st.made++; st.loot += r.pts; } else if (/alarm/.test(r.why)) st.alarm++; else if (/sun/.test(r.why)) st.dawn++; }); },
+        after(s) { s.results.forEach((r) => { st.heists++; if (r.made) { st.made++; st.loot += r.pts; } else if (/alarm/.test(r.why)) st.alarm++; else if (/Time ran/.test(r.why)) st.dawn++; else if (/door/.test(r.why)) st.door++; else st.other++; }); },
     });
 }
-console.log(st.heists + " heists: " + st.made + " got out (avg $" + Math.round(st.loot / Math.max(1, st.made)) + "), " + st.alarm + " lockdowns, " + st.dawn + " caught at dawn");
+console.log(st.heists + " heists: " + st.made + " got out (avg $" + Math.round(st.loot / Math.max(1, st.made)) + "), " + st.alarm + " lockdowns, " + st.dawn + " dawn, " + st.door + " locked doors, " + st.other + " other");

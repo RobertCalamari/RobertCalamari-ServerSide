@@ -984,53 +984,38 @@ function mixtapeBot(v, k) {
 // Heist Crew: crew bots flash red any square their own guards or cameras will watch on the thief's next move (that's
 // all the TV shows the thief, so it's fair). A thief bot heads for the nearest loot it can still carry out in time,
 // steps around red squares (waiting when it has to), and walks out the door when time gets short.
+// Heist Crew: the thief bot stands in for a whole crew reading notes out. It plans with the real schedules (an easy
+// bot misses one guard or camera, like a note nobody read out), tries loot orders, and keeps the best plan that gets
+// out. Crew bots only vote in mole mode.
 function heistBot(v, k) {
-    const H = G("heist"), m = v.map, hard = k.level === "hard";
-    if (v.phase === "brief") return v.ready[k.seat] ? null : { move: { act: "ready" }, wait: think(k, [3000, 9000], [1500, 4000]) };
+    const H = G("heist");
     if (v.phase === "vote") {
-        if (v.me.vote !== null) return null;
-        const others = Array.from({ length: k.n }, (_, i) => i).filter((s) => s !== k.seat && s !== v.thief);
-        return { move: { act: "vote", s: pick(k, others.length ? others : [k.seat === 0 ? 1 : 0]) }, wait: think(k, [4000, 12000], [3000, 8000]) };
+        if (v.me.vote !== undefined) return null;
+        const others = Array.from({ length: k.n }, (_, i) => i).filter((s) => s !== k.seat);
+        return { move: { act: "vote", s: k.rng() < 0.35 ? -1 : pick(k, others) }, wait: think(k, [4000, 12000], [3000, 8000]) };
     }
-    if (v.phase !== "heist") return null;
-    const red = new Set(v.pings.filter((p) => p.k === "r").map((p) => p.c));
-    if (!v.me.thief) {
-        if (k.mem.next > k.now()) return null;
-        if (v.me.mole || (!hard && k.rng() < 0.3)) { k.mem.next = k.now() + think(k, [1500, 3000], [800, 1500]); return null; }
-        const mine = { ...m, guards: v.me.guards, cams: v.me.cams };
-        const near = (c) => Math.abs((c % m.w) - (v.pos % m.w)) + Math.abs(Math.floor(c / m.w) - Math.floor(v.pos / m.w)) <= 2;
-        for (let dt = hard ? 0 : 1; dt <= (v.carry ? 2 : 1); dt++) {
-            for (const c of H.watched(mine, v.t + dt).keys()) if (near(c) && !red.has(c)) return { move: { act: "ping", c, k: "r" }, wait: think(k, [900, 2000], [300, 700]) };
-        }
-        return null;
+    if (v.phase !== "plan" || !v.me.thief) return null;
+    if (k.mem.lv !== v.level) { k.mem.lv = v.level; k.mem.at = 0; k.mem.sent = false; }
+    if (!k.mem.at) { k.mem.at = k.now() + think(k, [15000, 40000], [10000, 25000]); return null; }
+    if (k.now() < k.mem.at) return null;
+    if (k.mem.sent) return { move: { act: "go" }, wait: think(k, [2000, 5000], [1000, 3000]) };
+    const real = k.state.map, hard = k.level === "hard";
+    const m = { ...real, guards: real.guards.slice(), cams: real.cams.slice() };
+    if (!hard) { if (m.cams.length && k.rng() < 0.5) m.cams.splice(Math.floor(k.rng() * m.cams.length), 1); else if (m.guards.length > 1) m.guards.splice(Math.floor(k.rng() * m.guards.length), 1); }
+    const n = m.loot.length, orders = [];
+    for (let a = 0; a < n; a++) { orders.push([a]); for (let b = 0; b < n; b++) if (b !== a && (hard || orders.length < 8)) orders.push([a, b]); }
+    let best = null;
+    for (const o of orders) {
+        if (o.length > 1 && m.loot[o[0]].heavy) continue;
+        const p = H.planFor(m, o);
+        if (p && H.pathTime(real, p.steps) > real.ticks) continue;
+        if (!p) continue;
+        const val = o.reduce((t, x) => t + m.loot[x].v, 0) - (hard ? 0 : p.t * 3);
+        if (!best || val > best.val) best = { val, steps: p.steps };
     }
-    // the thief: shortest way through open squares
-    const open = (c) => m.cell[c] === 0 || (m.cell[c] === 2 && v.tools.pick > 0);
-    const route = (from) => {
-        const dist = new Array(m.w * m.h).fill(-1), prev = new Array(m.w * m.h).fill(-1), q = [from];
-        dist[from] = 0;
-        while (q.length) { const c = q.shift(); for (const [dx, dy] of Object.values(H.DIRS)) { const x = (c % m.w) + dx, y = Math.floor(c / m.w) + dy, nx = y * m.w + x; if (x < 0 || y < 0 || x >= m.w || y >= m.h || dist[nx] >= 0 || !open(nx)) continue; dist[nx] = dist[c] + 1; prev[nx] = c; q.push(nx); } }
-        return { dist, prev };
-    };
-    const here = route(v.pos), back = route(m.door), cost = v.carry ? 2 : 1, left = m.ticks - v.t;
-    let goal = m.door;
-    const todo = m.loot.filter((l) => !l.got && here.dist[l.at] >= 0).map((l) => ({ l, need: here.dist[l.at] * cost + back.dist[l.at] * (l.heavy || v.carry ? 2 : 1) + (hard ? 6 : 10) }));
-    const can = todo.filter((x) => x.need <= left).sort((a, b) => (hard ? b.l.v / (b.need + 4) - a.l.v / (a.need + 4) : a.need - b.need));
-    if (can.length) goal = can[0].l.at;
-    if (v.pos === m.door && v.t > 0 && goal === m.door) return { move: { act: "escape" }, wait: 800 };
-    // give the crew a moment to flash squares before each step
-    if (k.mem.t !== v.t) { k.mem.t = v.t; k.mem.go = k.now() + think(k, [2500, 4000], [1500, 2500]); }
-    if (k.now() < k.mem.go) return null;
-    let c = goal;
-    while (here.prev[c] >= 0 && here.prev[c] !== v.pos) c = here.prev[c];
-    const dir = Object.keys(H.DIRS).find((d) => v.pos + H.DIRS[d][1] * m.w + H.DIRS[d][0] === c);
-    if (!dir || red.has(c)) {
-        // the way on is flashed red: stay put if here is safe, otherwise step to any square that isn't red
-        if (!red.has(v.pos)) return { move: { act: "wait" }, wait: think(k, [500, 900], [300, 500]) };
-        const out = Object.keys(H.DIRS).filter((d) => { const nx = v.pos + H.DIRS[d][1] * m.w + H.DIRS[d][0]; return m.cell[nx] === 0 && !red.has(nx); });
-        return { moves: out.map((d) => ({ act: "move", d })).concat(v.tools.smoke ? [{ act: "smoke" }] : [], [{ act: "wait" }]), wait: think(k, [500, 900], [300, 500]) };
-    }
-    return { move: { act: "move", d: dir }, wait: think(k, [500, 900], [300, 500]) };
+    if (!best) return { move: { act: "go" }, wait: 500 };
+    k.mem.sent = true;
+    return { move: { act: "path", steps: best.steps }, wait: 400 };
 }
 
 // Excuse Machine: bots put spare words in, fill an excuse template with their secret words, vote at

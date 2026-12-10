@@ -28,7 +28,7 @@ function play(id, { games = 100, players = 5, options = {}, check, after, tick }
                 now = Math.max(now, due[who]);
                 const v = JSON.parse(JSON.stringify(G.view(s, who)));
                 if (check) { const why = check(v, who, s); if (why) fail(why); }
-                const res = BOTS[id](v, { seat: who, n, rng, level: levels[who], mem: mem[who], now: () => now });
+                const res = BOTS[id](v, { seat: who, n, rng, level: levels[who], mem: mem[who], now: () => now, state: s });
                 due[who] = now + (res ? res.wait || 300 : tick || 500);
                 const list = res ? res.moves || [res.move] : [];
                 for (const mv of list) { const out = G.move(s, who, mv, ctx); if (!out.error) break; if (!res.moves) fail("bad move " + JSON.stringify(mv).slice(0, 120) + ": " + out.error); }
