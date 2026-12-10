@@ -125,6 +125,7 @@ function pub(state) {
         score: state.score,
         roundPts: state.roundPts,
         sips: state.sips,
+        drinks: state.drinks !== false,
         rounds: state.rounds,
         last: state.last,
         deadline: state.phase === "round" ? state.deadline : null,
@@ -139,10 +140,11 @@ module.exports = {
     quick: false,
     players: [2, 4],
     options: {
-        rounds: { label: "Rounds", values: [1, 2, 3, 4], def: 3, icon: "🍸", say: "One deck per round; whoever is behind drinks after each" },
+        rounds: { label: "Rounds", values: [1, 2, 3, 4], def: 3, icon: "🍸", say: "One deck per round, most points wins" },
+        drinks: { label: "Drinking", values: [true, false], def: true, icon: "🍺", say: { true: "Whoever's behind drinks after each round", false: "Just points. Tap to play it as a drinking game" } },
     },
     init({ rng, ctx, options = {}, players = 2 }) {
-        const state = { ids: 0, of: options.rounds || 3, round: 0, hands: new Array(players).fill(null).map(() => []), score: new Array(players).fill(0), sips: new Array(players).fill(0), rounds: [], last: null, passed: false };
+        const state = { ids: 0, of: options.rounds || 3, drinks: options.drinks !== false, round: 0, hands: new Array(players).fill(null).map(() => []), score: new Array(players).fill(0), sips: new Array(players).fill(0), rounds: [], last: null, passed: false };
         startRound(state, { ...ctx, rng });
         return state;
     },
@@ -241,7 +243,7 @@ module.exports = {
         if (state.phase !== "done") return null;
         const all = seats(state.score.length);
         const best = Math.max(...state.score);
-        return ranked(all.map((s) => state.score[s] * 100 - state.sips[s]), "high", "Top bartender " + best + " points · " + state.sips.reduce((a, b) => a + b, 0) + " sips poured");
+        return ranked(all.map((s) => state.score[s] * 100 - state.sips[s]), "high", "Top bartender " + best + " points" + (state.drinks === false ? "" : " · " + state.sips.reduce((a, b) => a + b, 0) + " sips poured"));
     },
 };
 

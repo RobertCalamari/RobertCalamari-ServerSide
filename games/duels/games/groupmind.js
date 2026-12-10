@@ -2,6 +2,7 @@
 // (case, spacing, plurals and "the" don't matter). You score a point for everyone who matched you. Anyone whose answer
 // matched nobody drinks; if the whole room matched, everyone gives out a sip. Eight prompts; most points wins.
 // options.timer = false (casual): no clock, the round ends when everyone is in or the host calls time.
+// options.drinks (off by default): the sips above, plus the booze prompts. Off, it's just points.
 const { ranked, seats } = require("../rank");
 const ROUNDS = 8;
 const COUNT_MS = 3000;
@@ -48,6 +49,8 @@ const PROMPTS = [
     "Name something you'd never share", "Name a thing that's always late", "Name a famous ship", "Name a sea",
     "Name a mountain", "Name a river", "Name a language", "Name a currency",
 ];
+
+const BOOZE = new Set(["Name a cocktail", "Name a beer brand", "Name a hangover cure", "Name a thing at a bar", "Name a drinking game", "Name a type of liquor", "Name a wine", "Name a thing you say when you're drunk"]);
 
 // matching key: lower case, letters and digits only, no leading "the/a/an", simple plurals folded, no spaces
 function key(raw) {
@@ -120,6 +123,7 @@ function pub(state) {
         prompt: state.phase === "count" ? null : state.prompts[state.round],
         deadline: state.deadline,
         timed: state.timed,
+        drinks: state.drinks,
         in: state.answers.map((a) => a !== null),
         score: state.score,
         last: state.phase === "reveal" || state.phase === "done" ? state.last : null,
@@ -134,12 +138,14 @@ module.exports = {
     players: [2, 12],
     options: {
         timer: [true, false],
+        drinks: { label: "Drinking", values: [false, true], def: false, icon: "🍺", say: { true: "Match nobody and you drink", false: "Just points. Tap to play it as a drinking game" } },
         rounds: { label: "Prompts", values: [5, 8, 12], def: 8, icon: "💬", say: "Most points after the last prompt wins" },
     },
     init({ rng, ctx, players = 3, options = {} }) {
-        const pool = PROMPTS.slice();
+        const drinks = options.drinks === true;
+        const pool = PROMPTS.filter((p) => drinks || !BOOZE.has(p));
         const prompts = seats(options.rounds || ROUNDS).map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0]);
-        const state = { n: players, prompts, round: -1, run: 0, tick: 0, phase: "count", timed: options.timer !== false, answers: [], score: new Array(players).fill(0), last: null, deadline: null };
+        const state = { n: players, prompts, round: -1, run: 0, tick: 0, phase: "count", timed: options.timer !== false, drinks, answers: [], score: new Array(players).fill(0), last: null, deadline: null };
         startRound(state, ctx);
         return state;
     },
